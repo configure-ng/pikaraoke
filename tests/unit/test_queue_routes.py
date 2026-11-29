@@ -255,6 +255,7 @@ class TestQueueApiContract:
                 "semitones": 0,
             }
         ]
+        mock_karaoke.is_ready_to_sing.return_value = False
         mock_get_instance.return_value = mock_karaoke
 
         response = client.get("/api/get_queue")
@@ -269,6 +270,8 @@ class TestQueueApiContract:
         assert "file" in item
         assert "title" in item
         assert "semitones" in item
+        # Still being made karaoke: the queue page tags it, the songs behind go first.
+        assert item["waiting"] is True
 
     @patch("pikaraoke.routes.queue_api.get_karaoke_instance")
     def test_get_queue_empty_returns_empty_array(self, mock_get_instance, client):

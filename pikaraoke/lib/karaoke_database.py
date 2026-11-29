@@ -7,7 +7,7 @@ import threading
 from pikaraoke.lib.get_platform import get_data_directory
 
 # Bump when the schema changes and add a branch to _migrate().
-_SCHEMA_VERSION = 6
+_SCHEMA_VERSION = 7
 
 # Columns added since 1.20.0: (the version that added it, table, column, type).
 _MIGRATIONS: tuple[tuple[int, str, str, str], ...] = (
@@ -34,6 +34,7 @@ _MIGRATIONS: tuple[tuple[int, str, str, str], ...] = (
     (5, "songs", "chart", "TEXT"),
     (5, "songs", "chart_status", "TEXT"),
     (6, "songs", "processing_status", "TEXT"),
+    (7, "songs", "karaoke", "INTEGER NOT NULL DEFAULT 0"),
 )
 
 _SCHEMA = """
@@ -91,6 +92,9 @@ CREATE TABLE IF NOT EXISTS songs (
     -- separated out and it plays without them), 'instrumental' (it had no
     -- lead vocals), 'failed' or 'cancelled'; NULL until processed.
     processing_status TEXT,
+    -- 1 for a song picked to be made karaoke: only these get lyrics, a note
+    -- chart and the pipeline, and play on a plain background. 0 plays as is.
+    karaoke INTEGER NOT NULL DEFAULT 0,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT DEFAULT CURRENT_TIMESTAMP
 );
@@ -528,14 +532,27 @@ class KaraokeDatabase:
         """Clear a chart, so it is made again."""
         self.set_chart(file_path, None, None)
 
-    def get_paths_not_ready(self) -> list[str]:
-        """Songs not yet processed or charted, for getting the whole library ready."""
+    def get_karaoke_paths_not_ready(self) -> list[str]:
+        """Songs picked to be made karaoke and not yet processed or charted."""
         with self._lock:
             rows = self._conn.execute(
-                "SELECT file_path FROM songs"
-                " WHERE chart_status IS NULL OR processing_status IS NULL ORDER BY file_path"
+                "SELECT file_path FROM songs WHERE karaoke = 1"
+                " AND (chart_status IS NULL OR processing_status IS NULL) ORDER BY file_path"
             ).fetchall()
         return [row[0] for row in rows]
+
+    def is_karaoke(self, file_path: str) -> bool:
+        """Whether a song was picked to be made karaoke, rather than played as is."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT karaoke FROM songs WHERE file_path = ?", (file_path,)
+            ).fetchone()
+        return bool(row and row[0])
+
+    def set_karaoke(self, file_path: str) -> None:
+        """Pick a song to be made karaoke."""
+        with self._lock, self._conn:
+            self._conn.execute("UPDATE songs SET karaoke = 1 WHERE file_path = ?", (file_path,))
 
     def get_processing_status(self, file_path: str) -> str | None:
         """Where the karaoke pipeline is with a song; None if not yet processed."""

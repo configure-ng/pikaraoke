@@ -228,6 +228,7 @@ class DownloadManager:
             enqueue=entry["enqueue"],
             user=entry["user"],
             title=entry["title"],
+            karaoke=entry["karaoke"],
         )
         return True
 
@@ -237,6 +238,7 @@ class DownloadManager:
         enqueue: bool = False,
         user: str = "Pikaraoke",
         title: str | None = None,
+        karaoke: bool = False,
     ) -> None:
         """Queue a video for download.
 
@@ -247,6 +249,7 @@ class DownloadManager:
             enqueue: Whether to add to playback queue after download.
             user: Username to attribute the download to.
             title: Display title (defaults to URL if not provided).
+            karaoke: Make the song karaoke once downloaded, rather than play it as is.
         """
         from flask_babel import _
 
@@ -281,6 +284,7 @@ class DownloadManager:
             "user": user,
             "title": title,
             "display_title": displayed_title,
+            "karaoke": karaoke,
             "attempts": 0,
         }
 
@@ -498,6 +502,7 @@ class DownloadManager:
                     "url": video_url,
                     "user": user,
                     "enqueue": enqueue,
+                    "karaoke": request["karaoke"],
                     "error": _summarise_ytdl_failure(output),
                 }
             )
@@ -529,7 +534,7 @@ class DownloadManager:
                     logging.warning("No video ID available to find downloaded song")
 
             if song_path:
-                self._events.emit("song_downloaded", song_path, video_id)
+                self._events.emit("song_downloaded", song_path, video_id, request["karaoke"])
             else:
                 logging.warning(
                     f"Could not find downloaded song in {self._download_path} matching ID: {video_id}"

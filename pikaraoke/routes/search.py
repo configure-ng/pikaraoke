@@ -48,4 +48,6 @@ def search():
         search_results=search_results,
         search_string=search_string,
         library_matches=library_matches,
+        # Downloads are offered made karaoke only with the AI add-on.
+        karaoke_available=k.processing_manager.available,
     )

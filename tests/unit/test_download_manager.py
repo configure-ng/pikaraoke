@@ -21,6 +21,7 @@ def make_request(
     enqueue: bool = False,
     user: str = "User",
     title: str = "Title",
+    karaoke: bool = False,
 ) -> dict:
     """Build a download request in the shape queue_download produces."""
     return {
@@ -29,6 +30,7 @@ def make_request(
         "user": user,
         "title": title,
         "display_title": title or url,
+        "karaoke": karaoke,
         "attempts": 0,
     }
 
@@ -197,7 +199,9 @@ class TestDownloadManagerExecuteDownload:
         notifications = []
         events.on("notification", lambda msg, *args: notifications.append(msg))
         downloaded = []
-        events.on("song_downloaded", lambda path, video_id: downloaded.append((path, video_id)))
+        events.on(
+            "song_downloaded", lambda path, video_id, karaoke: downloaded.append((path, video_id))
+        )
 
         mock_build_cmd.return_value = ["yt-dlp", "-o", "/songs/", "url"]
 
@@ -222,12 +226,33 @@ class TestDownloadManagerExecuteDownload:
     @patch("flask_babel._", side_effect=lambda x: x)
     @patch("subprocess.Popen")
     @patch("pikaraoke.lib.download_manager.build_ytdl_download_command")
+    def test_a_download_to_make_karaoke_says_so(
+        self, mock_build_cmd, mock_popen, mock_gettext, download_manager, song_manager, events
+    ):
+        downloaded = []
+        events.on("song_downloaded", lambda path, video_id, karaoke: downloaded.append(karaoke))
+        mock_build_cmd.return_value = ["yt-dlp", "url"]
+        mock_process = MagicMock()
+        mock_process.stdout.readline.side_effect = [""]
+        mock_process.poll.return_value = 0
+        mock_popen.return_value = mock_process
+        song_manager.songs.find_by_id.return_value = "/songs/Song---dQw4w9WgXcQ.mp4"
+
+        download_manager._execute_download(make_request(karaoke=True))
+
+        assert downloaded == [True]
+
+    @patch("flask_babel._", side_effect=lambda x: x)
+    @patch("subprocess.Popen")
+    @patch("pikaraoke.lib.download_manager.build_ytdl_download_command")
     def test_execute_download_uses_printed_path(
         self, mock_build_cmd, mock_popen, mock_gettext, download_manager, song_manager, events
     ):
         """The path yt-dlp prints is used directly, without scanning by id."""
         downloaded = []
-        events.on("song_downloaded", lambda path, video_id: downloaded.append((path, video_id)))
+        events.on(
+            "song_downloaded", lambda path, video_id, karaoke: downloaded.append((path, video_id))
+        )
 
         mock_build_cmd.return_value = ["yt-dlp", "url"]
         path = "/songs/Artist - Song---dQw4w9WgXcQ.mp4"
@@ -503,6 +528,7 @@ class TestDownloadManagerRetry:
                 "url": "https://youtube.com/watch?v=dQw4w9WgXcQ",
                 "user": "TestUser",
                 "enqueue": True,
+                "karaoke": True,
                 "error": "HTTP Error 403: Forbidden",
             }
         ]
@@ -513,6 +539,7 @@ class TestDownloadManagerRetry:
         request = download_manager.download_queue.get_nowait()
         assert request["video_url"] == "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
         assert request["enqueue"] is True
+        assert request["karaoke"] is True
         assert request["user"] == "TestUser"
         assert request["attempts"] == 0
 

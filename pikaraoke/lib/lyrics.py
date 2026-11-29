@@ -290,7 +290,7 @@ class LyricsManager:
         get_query: Callable[[str, dict], str],
         get_duration: Callable[[str], float | None],
         notify: Callable[[], None],
-        is_enabled: Callable[[], bool] = lambda: True,
+        is_enabled: Callable[[str], bool] = lambda song: True,
         find: Callable[..., Found | None] = find_lyrics,
         spawn: Callable = spawn,
         run: Callable = in_thread,
@@ -319,7 +319,11 @@ class LyricsManager:
 
     def request(self, song_path: str) -> None:
         """Look a song's lyrics up in the background, unless that has been done."""
-        if not self._is_enabled() or song_path in self._pending or song_path == self._searching:
+        if (
+            not self._is_enabled(song_path)
+            or song_path in self._pending
+            or song_path == self._searching
+        ):
             return
         row = self._db.get_lyrics(song_path)
         if row is None or row["status"] is not None:

@@ -381,6 +381,10 @@
     html += '<span class="is-hidden-mobile has-text-grey-light mx-2">&bull;</span>';
     html += '<span class="is-hidden-mobile">' + escapeHtml(e.title) + '</span>';
     html += '<span class="is-size-7 is-hidden-tablet" style="width: 100%;">' + escapeHtml(e.title) + '</span>';
+    if (e.waiting) {
+      {# MSG: Tag on a queued song still being made karaoke; the songs behind it play first. #}
+      html += '<span class="tag is-rounded is-info is-light ml-2" title="{{ _("Plays once it is made karaoke; the songs behind it go first.") | forceescape }}">{{ _("Getting ready") | forceescape }}</span>';
+    }
     html += '</div></td>';
 
     if (isAdmin) {
@@ -507,6 +511,8 @@
   // Socket listeners setup (same as before)
   // Socket listeners - refresh on queue or now_playing changes
   window.onPageSocket("queue_update", window.queuePage_getQueue);
+  // A song made karaoke stops waiting.
+  window.onPageSocket("processing_update", window.queuePage_getQueue);
   window.onPageSocket("now_playing", window.queuePage_getQueue);
   window.queuePageState.previousQueue = null;
   window.queuePageState.previousNowPlaying = null;

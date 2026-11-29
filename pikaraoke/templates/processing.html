@@ -6,6 +6,8 @@
 	var cancelUrl = "{{ url_for('processing.cancel') }}";
 	var reprocessUrl = "{{ url_for('processing.reprocess') }}";
 	var geniusUrl = "{{ url_for('processing.genius_search') }}";
+	var libraryUrl = "{{ url_for('processing.library_search') }}";
+	var makeKaraokeUrl = "{{ url_for('processing.make_karaoke') }}";
 
 	var processingText = {
 		// {# MSG: Processing step: the song's audio is read out of the video. #}
@@ -55,7 +57,13 @@
 		// {# MSG: Notification after a song is queued to be processed again. #}
 		requeued: {{ _('Queued to process again') | tojson }},
 		// {# MSG: Notification when a song could not be queued to be processed again. #}
-		notRequeued: {{ _('Could not process it again') | tojson }}
+		notRequeued: {{ _('Could not process it again') | tojson }},
+		// {# MSG: Shown when no library song played as is matched the search to make one karaoke. #}
+		noLibraryHits: {{ _('No songs found to make karaoke.') | tojson }},
+		// {# MSG: Notification after a library song is picked to be made karaoke. #}
+		madeKaraoke: {{ _('Making it karaoke') | tojson }},
+		// {# MSG: Notification when a library song could not be picked to be made karaoke. #}
+		notMadeKaraoke: {{ _('Could not make it karaoke') | tojson }}
 	};
 
 	// The song being redone in the lyrics dialog.
@@ -113,7 +121,7 @@
 
 	function renderStatus(s) {
 		$("#unavailable").toggleClass("is-hidden", s.available);
-		$("#disabled").toggleClass("is-hidden", !s.available || s.enabled);
+		$("#library-box").toggleClass("is-hidden", !s.available);
 		renderActive(s.active);
 
 		var $playing = $("#playing").empty();
@@ -187,6 +195,28 @@
 		});
 	}
 
+	function searchLibrary() {
+		var query = $("#library-query").val().trim();
+		if (!query) return;
+		$.get(libraryUrl, { q: query }).done(function (hits) {
+			var $hits = $("#library-hits").empty();
+			if (!hits.length) $hits.append($("<p class='has-text-grey'>").text(processingText.noLibraryHits));
+			hits.forEach(function (h) {
+				$hits.append($("<a class='panel-block'>").text(h.title).on("click", function () { makeKaraoke(h.song); }));
+			});
+		});
+	}
+
+	function makeKaraoke(song) {
+		$.ajax({ url: makeKaraokeUrl, method: "POST", contentType: "application/json", data: JSON.stringify({ song: song }) })
+			.done(function (r) {
+				showNotification(r.success ? processingText.madeKaraoke : processingText.notMadeKaraoke, r.success ? "is-success" : "is-danger");
+				$("#library-hits").empty();
+				$("#library-query").val("");
+				loadStatus();
+			});
+	}
+
 	$(function () {
 		loadStatus();
 		window.onPageSocket("processing_update", loadStatus);
@@ -206,6 +236,8 @@
 		});
 		$("#genius-go").on("click", searchGenius);
 		$("#genius-query").on("keydown", function (e) { if (e.key === "Enter") searchGenius(); });
+		$("#library-go").on("click", searchLibrary);
+		$("#library-query").on("keydown", function (e) { if (e.key === "Enter") searchLibrary(); });
 	});
 </script>
 {% endblock %}
@@ -226,10 +258,6 @@
 <div id="unavailable" class="notification is-warning is-light is-hidden">
 	{# MSG: Shown on the processing page when the AI add-on is not installed. #}
 	{% trans %}Making karaoke tracks needs the AI add-on: install PiKaraoke with pip install "pikaraoke[ai]".{% endtrans %}
-</div>
-<div id="disabled" class="notification is-light is-hidden">
-	{# MSG: Shown on the processing page when making karaoke tracks is turned off in settings. #}
-	{% trans %}Making karaoke tracks is turned off in Settings.{% endtrans %}
 </div>
 
 <div id="active-box" class="box is-hidden">
@@ -255,6 +283,21 @@
 	{# MSG: Heading on the processing page for songs waiting to be processed. #}
 	<h2 class="title is-6 mb-2">{% trans %}Waiting{% endtrans %}</h2>
 	<div id="queued"></div>
+</div>
+
+<div id="library-box" class="box">
+	{# MSG: Heading on the processing page for picking a library song, played as is, to make karaoke. #}
+	<h2 class="title is-6 mb-2">{% trans %}Make a library song karaoke{% endtrans %}</h2>
+	<div class="field has-addons">
+		<div class="control is-expanded">
+			{# MSG: Placeholder of the search for a library song to make karaoke. #}
+			<input id="library-query" class="input" type="text" placeholder="{% trans %}Search your songs{% endtrans %}" />
+		</div>
+		<div class="control">
+			<button id="library-go" class="button"><span class="icon"><i class="ph ph-magnifying-glass"></i></span></button>
+		</div>
+	</div>
+	<div id="library-hits" class="panel"></div>
 </div>
 
 <div class="box">

@@ -32,8 +32,11 @@ class QueueManager:
         filename_from_path: Callable[[str, bool], str] | None = None,
         get_available_songs: Callable[[], Any] | None = None,
         get_turns_taken: Callable[[], dict[str, int]] | None = None,
+        is_ready: Callable[[str], bool] = lambda song: True,
     ) -> None:
         self.queue: list[dict[str, Any]] = []
+        # A song not ready to start (being made karaoke) waits; those behind go first.
+        self._is_ready = is_ready
         self._preferences = preferences
         self._events = events
         self._get_now_playing_user = get_now_playing_user
@@ -296,18 +299,24 @@ class QueueManager:
             return False
         return self.reorder(index, len(self.queue) - 1)
 
+    def ready_songs(self) -> list[dict[str, Any]]:
+        """The queued songs ready to start, in the order they will play."""
+        return [item for item in self.queue if self._is_ready(item["file"])]
+
     def pop_next(self) -> dict[str, Any] | None:
-        """Remove and return the next song from the queue.
+        """Remove and return the next song ready to start.
 
         Does not emit queue_update to avoid UI flicker during song transitions.
         The playback system emits now_playing events which trigger queue UI updates.
 
-        Returns None if queue is empty.
+        Returns None if no queued song is ready.
         """
-        if not self.queue:
+        ready = self.ready_songs()
+        if not ready:
             return None
 
-        song = self.queue.pop(0)
+        song = ready[0]
+        self.queue.remove(song)
         logging.info(f"Popped song from queue: {song['title']}")
         return song
 

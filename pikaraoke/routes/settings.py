@@ -45,7 +45,6 @@ def settings():
         make_charts=k.preferences.get_or_default("make_charts"),
         charts_available=k.chart_manager.available,
         karaoke_available=k.processing_manager.available,
-        make_karaoke=k.preferences.get_or_default("make_karaoke"),
         guide_vocals=int(float(k.preferences.get_or_default("guide_vocals")) * 100),
         genius_token=k.preferences.get_or_default("genius_token") if is_admin() else "",
         hide_notifications=k.hide_notifications,

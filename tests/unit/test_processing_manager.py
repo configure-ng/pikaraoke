@@ -53,7 +53,7 @@ class _Room:
             get_duration=lambda path: 200,
             display_name=lambda path: path.rsplit("/", 1)[-1],
             notify=lambda: None,
-            is_enabled=lambda: self.enabled,
+            is_enabled=lambda song: self.enabled,
             make_charts=lambda: self.charts,
             available=lambda: available,
             files_dir=lambda song_id: str(self.files / str(song_id)),

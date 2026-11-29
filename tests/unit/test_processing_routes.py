@@ -90,3 +90,24 @@ def test_genius_is_searched(k, host):
     hits = host.get("/api/processing/genius?q=fukai mori").get_json()
 
     assert hits == [{"id": 1, "title": "Fukai Mori", "artist": "Do As Infinity"}]
+
+
+def test_library_songs_played_as_is_are_searched_to_make_karaoke(k, host):
+    k.song_manager.songs = ["/songs/b---bbbbbbbbbbb.mp4", SONG, "/songs/Other---ccccccccccc.mp4"]
+    k.song_manager.display_name_from_path.side_effect = lambda s: s.split("/")[-1].split("---")[0]
+    k.db.is_karaoke.side_effect = lambda s: s == "/songs/b---bbbbbbbbbbb.mp4"
+
+    assert host.get("/api/processing/library?q=FUKAI").get_json() == [
+        {"song": SONG, "title": "Fukai Mori"}
+    ]
+    assert host.get("/api/processing/library?q=b").get_json() == []
+    assert host.get("/api/processing/library?q=").get_json() == []
+
+
+def test_a_library_song_is_made_karaoke(k, host):
+    k.make_karaoke.return_value = True
+
+    reply = host.post("/api/processing/make_karaoke", json={"song": SONG})
+
+    assert reply.get_json() == {"success": True}
+    k.make_karaoke.assert_called_once_with(SONG)

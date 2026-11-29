@@ -120,7 +120,7 @@ class ProcessingManager:
         get_duration: Callable[[str], float | None],
         display_name: Callable[[str], str],
         notify: Callable[[], None],
-        is_enabled: Callable[[], bool] = lambda: True,
+        is_enabled: Callable[[str], bool] = lambda song: True,
         make_charts: Callable[[], bool] = lambda: True,
         available: Callable[[], bool] = addon_available,
         queue_position: Callable[[str], int | None] = lambda song: None,
@@ -179,7 +179,7 @@ class ProcessingManager:
         """Whether this song is (or will be) made a karaoke track here, so its
         note chart comes from its own vocals rather than an original found
         elsewhere."""
-        if not self._is_enabled() or not self.available:
+        if not self._is_enabled(song_path) or not self.available:
             return False
         if song_path in self._pending or self._is_active(song_path):
             return True
@@ -216,7 +216,7 @@ class ProcessingManager:
     def reprocess(self, song_path: str, lyrics_choice: dict | None = None) -> bool:
         """Process a song again: new lyrics, say, or after it failed. The
         separated vocals are reused."""
-        if not self._is_enabled() or not self.available or self._is_active(song_path):
+        if not self._is_enabled(song_path) or not self.available or self._is_active(song_path):
             return False
         if self._db.get_song_identity(song_path)[0] is None:
             return False
@@ -274,7 +274,6 @@ class ProcessingManager:
             }
         return {
             "available": self.available,
-            "enabled": self._is_enabled(),
             "active": active,
             "queued": [{"song": s, "title": self._display_name(s)} for s in self._pending],
             "recent": list(self._recent),

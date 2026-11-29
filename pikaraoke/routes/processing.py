@@ -17,6 +17,9 @@ processing_bp = Blueprint("processing", __name__)
 # Where a song's lyrics can come from when it is redone (lyric_source.py).
 _SOURCES = ("captions", "lrclib", "transcribe")
 
+# How many library songs a search to make one karaoke lists.
+_LIBRARY_HITS = 10
+
 
 @processing_bp.route("/processing")
 def processing():
@@ -82,3 +85,27 @@ def genius_search():
         return jsonify([])
     hits = get_karaoke_instance().genius_client().search(query)
     return jsonify([{"id": h.id, "title": h.title, "artist": h.artist} for h in hits])
+
+
+@processing_bp.route("/api/processing/library")
+def library_search():
+    """Songs in the library played as is, matching a query, to make one karaoke."""
+    query = request.args.get("q", "").strip().lower()
+    if not query:
+        return jsonify([])
+    k = get_karaoke_instance()
+    hits = []
+    for song in sorted(k.song_manager.songs):
+        title = k.song_manager.display_name_from_path(song)
+        if query in title.lower() and not k.db.is_karaoke(song):
+            hits.append({"song": song, "title": title})
+            if len(hits) == _LIBRARY_HITS:
+                break
+    return jsonify(hits)
+
+
+@processing_bp.route("/api/processing/make_karaoke", methods=["POST"])
+def make_karaoke():
+    """Make a song in the library karaoke, rather than play it as is."""
+    song = (request.get_json(silent=True) or {}).get("song", "")
+    return jsonify({"success": get_karaoke_instance().make_karaoke(song)})

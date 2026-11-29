@@ -70,9 +70,14 @@ class QueuePitchQuery(Schema):
 @queue_api_bp.route("/api/get_queue")
 @public
 def get_queue():
-    """Get the current song queue."""
+    """Get the current song queue; songs still being made karaoke are waiting."""
     k = get_karaoke_instance()
-    return jsonify(k.queue_manager.queue)
+    return jsonify(
+        [
+            {**item, "waiting": not k.is_ready_to_sing(item["file"])}
+            for item in k.queue_manager.queue
+        ]
+    )
 
 
 @queue_api_bp.route("/api/queue/addrandom/<int:amount>", methods=["POST"])

@@ -48,6 +48,16 @@ class AudioTracks:
     vocals_volume: float = 0.0
 
 
+@dataclass
+class KaraokeVersion:
+    """How a song picked to be made karaoke plays: on a plain background in
+    place of its video, with its karaoke track once one is made (a song with
+    no vocals of its own keeps its audio)."""
+
+    background: str
+    tracks: AudioTracks | None = None
+
+
 def build_ffmpeg_cmd(
     fr: FileResolver,
     semitones: int = 0,
@@ -56,7 +66,7 @@ def build_ffmpeg_cmd(
     buffer_fully_before_playback: bool = False,
     avsync: float = 0,
     cdg_pixel_scaling: bool = False,
-    tracks: AudioTracks | None = None,
+    karaoke: KaraokeVersion | None = None,
 ) -> Any:
     """Build an ffmpeg command for transcoding media.
 
@@ -70,13 +80,16 @@ def build_ffmpeg_cmd(
         force_mp4_encoding: If True, force mp4 encoding.
         avsync: Audio/video sync adjustment in seconds.
         cdg_pixel_scaling: Enable pixel scaling for CDG rendering.
-        tracks: The karaoke track to play in place of the file's own audio.
+        karaoke: The karaoke version to play in place of the file's video and audio.
 
     Returns:
         ffmpeg stream object ready to execute with run_async().
     """
     avsync = float(avsync)
     is_cdg = fr.cdg_file_path is not None or fr.cdg_stream is not None
+    # Video made here rather than the file's own: CDG graphics or a background.
+    is_drawn = is_cdg or karaoke is not None
+    tracks = karaoke.tracks if karaoke else None
     is_transposed = semitones != 0
 
     if fr.file_path is None:
@@ -86,16 +99,16 @@ def build_ffmpeg_cmd(
     using_hardware_encoder = supports_hardware_h264_encoding()
     default_vcodec = "h264_v4l2m2m" if using_hardware_encoder else "libx264"
 
-    # CDG always needs encoding; MP4 can copy video stream (already H.264 compatible)
-    # WEBM uses VP8/VP9 which must be transcoded to H.264 for fMP4 containers
-    if is_cdg:
+    # Drawn video always needs encoding; MP4 can copy video stream (already H.264
+    # compatible). WEBM uses VP8/VP9 which must be transcoded to H.264 for fMP4
+    if is_drawn:
         vcodec = "libx264"
     else:
         vcodec = "copy" if fr.file_extension == ".mp4" else default_vcodec
 
-    # Optimize bitrate: CDG is simple graphics (500k), video files need more
+    # Optimize bitrate: drawn video is simple graphics (500k), video files need more
     # Pi 3B+ struggles with 5M in real-time, 2M provides better stability
-    if is_cdg:
+    if is_drawn:
         vbitrate = "500k"
     elif using_hardware_encoder:
         vbitrate = "2M"
@@ -149,12 +162,17 @@ def build_ffmpeg_cmd(
         video = video.filter("tpad", stop_mode="clone", stop_duration=600)
         if cdg_pixel_scaling:
             video = video.filter("scale", -1, 720, flags="neighbor")
+    elif karaoke is not None:
+        video = ffmpeg.input(f"color=c={karaoke.background}:s=1280x720:r=25", f="lavfi").video
     else:
         video = input.video
 
-    cdg_opts = {"pix_fmt": "yuv420p"}
-    if is_cdg and fr.duration_exact:
-        cdg_opts["t"] = fr.duration_exact + avsync
+    # The background never ends by itself, so it is trimmed to the song.
+    drawn_opts = {"pix_fmt": "yuv420p"}
+    if is_drawn and fr.duration_exact:
+        drawn_opts["t"] = fr.duration_exact + avsync
+    elif karaoke is not None:
+        drawn_opts["shortest"] = None
 
     # Build output based on format
     if force_mp4_encoding:
@@ -172,7 +190,7 @@ def build_ffmpeg_cmd(
             f="mp4",
             video_bitrate=vbitrate,
             movflags=movflags,
-            **(cdg_opts if is_cdg else {}),
+            **(drawn_opts if is_drawn else {}),
         )
     else:
         # HLS format with fMP4 segments
@@ -197,7 +215,7 @@ def build_ffmpeg_cmd(
             hls_fmp4_init_filename=fr.init_filename,
             hls_segment_filename=fr.segment_pattern,
             video_bitrate=vbitrate,
-            **(cdg_opts if is_cdg else {}),
+            **(drawn_opts if is_drawn else {}),
             **{
                 "fps_mode": "cfr",
                 "avoid_negative_ts": "make_zero",

@@ -6,6 +6,7 @@ import pytest
 
 from pikaraoke.lib.ffmpeg import (
     AudioTracks,
+    KaraokeVersion,
     build_ffmpeg_cmd,
     get_ffmpeg_version,
     get_media_duration,
@@ -95,25 +96,52 @@ class TestBuildFfmpegCmdCdg:
         assert args[pipe - 4 : pipe + 1] == ["-f", "cdg", "-copyts", "-i", "pipe:"]
 
 
-class TestBuildFfmpegCmdKaraokeTrack:
-    """A song made a karaoke track plays its music without the vocals."""
+class TestBuildFfmpegCmdKaraokeVersion:
+    """A song made karaoke plays on a plain background, without its vocals."""
 
-    def _fr(self):
-        return TestBuildFfmpegCmdCdg._fr(None)
+    def _fr(self, duration=180.5):
+        fr = TestBuildFfmpegCmdCdg._fr(None)
+        fr.file_path = "/songs/song.mp4"
+        fr.file_extension = ".mp4"
+        fr.duration_exact = duration
+        return fr
+
+    def _args(self, karaoke, fr=None):
+        return build_ffmpeg_cmd(fr or self._fr(), karaoke=karaoke).get_args()
 
     @patch("pikaraoke.lib.ffmpeg.supports_hardware_h264_encoding", return_value=False)
     def test_the_karaoke_track_replaces_the_audio(self, mock_hw):
         tracks = AudioTracks(karaoke="/data/7/karaoke.m4a", vocals="/data/7/vocals.m4a")
-        args = build_ffmpeg_cmd(self._fr(), tracks=tracks).get_args()
+        args = self._args(KaraokeVersion("black", tracks))
         assert "/data/7/karaoke.m4a" in args and "/data/7/vocals.m4a" not in args
         assert args[args.index("-acodec") + 1] == "aac"
 
     @patch("pikaraoke.lib.ffmpeg.supports_hardware_h264_encoding", return_value=False)
     def test_guide_vocals_are_mixed_back_in(self, mock_hw):
         tracks = AudioTracks("/data/7/karaoke.m4a", "/data/7/vocals.m4a", vocals_volume=0.2)
-        args = build_ffmpeg_cmd(self._fr(), tracks=tracks).get_args()
+        args = self._args(KaraokeVersion("black", tracks))
         graph = args[args.index("-filter_complex") + 1]
         assert "/data/7/vocals.m4a" in args and "volume=0.2" in graph and "amix" in graph
+
+    @patch("pikaraoke.lib.ffmpeg.supports_hardware_h264_encoding", return_value=False)
+    def test_a_plain_background_replaces_the_video_for_the_song_length(self, mock_hw):
+        args = self._args(KaraokeVersion("black"))
+        assert "color=c=black:s=1280x720:r=25" in args
+        assert args[args.index("-vcodec") + 1] == "libx264"
+        assert args[args.index("-t") + 1] == "180.5"
+        # No karaoke track yet (a song with no vocals of its own): its own audio.
+        assert args.count("-i") == 2 and "/songs/song.mp4" in args
+
+    @patch("pikaraoke.lib.ffmpeg.supports_hardware_h264_encoding", return_value=False)
+    def test_a_background_of_unknown_length_ends_with_the_song(self, mock_hw):
+        args = self._args(KaraokeVersion("black"), self._fr(duration=None))
+        assert "-shortest" in args and "-t" not in args
+
+    @patch("pikaraoke.lib.ffmpeg.supports_hardware_h264_encoding", return_value=False)
+    def test_a_song_as_is_keeps_its_video(self, mock_hw):
+        args = build_ffmpeg_cmd(self._fr()).get_args()
+        assert not any("color=" in a for a in args)
+        assert args[args.index("-vcodec") + 1] == "copy"
 
 
 class TestSupportsHardwareH264Encoding:

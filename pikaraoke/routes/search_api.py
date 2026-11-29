@@ -44,6 +44,10 @@ class DownloadBody(Schema):
     queue = fields.Boolean(
         load_default=False, metadata={"description": "Whether to queue the song after download"}
     )
+    karaoke = fields.Boolean(
+        load_default=False,
+        metadata={"description": "Make the song karaoke (the AI add-on) rather than play it as is"},
+    )
 
     @validates_schema
     def check_fields(self, data, **kwargs):
@@ -81,6 +85,6 @@ def download(form):
     queue = form.get("queue", False)
 
     # Queue the download (processed serially by the download worker)
-    k.download_manager.queue_download(song, queue, user, title)
+    k.download_manager.queue_download(song, queue, user, title, form.get("karaoke", False))
 
     return jsonify({"status": "ok"})

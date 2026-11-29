@@ -691,14 +691,6 @@
 			</header>
 			<div class="collapsible-content panel is-shadowless mb-0">
 				{% if karaoke_available %}
-				<label class="panel-block px-5 py-3 is-justify-content-space-between">
-					<span>
-						{# MSG: Checkbox label for making karaoke tracks of new songs automatically. #} {% trans %}Make karaoke tracks of new songs{% endtrans %}
-						{# MSG: Help text under the karaoke track setting. #}
-						<span class="is-block is-size-7 has-text-grey-light">{% trans %}A song with its own singer has the voice separated out, plays without it, and has its lyrics timed to it word by word. Follow it on the Processing page.{% endtrans %}</span>
-					</span>
-					<input id="pref-make-karaoke" type="checkbox" class="user-preference-checkbox switch ml-4 mr-0" data-pref="make_karaoke" {% if make_karaoke == True %}checked{% endif %}>
-				</label>
 				<div class="panel-block px-5 py-3 is-justify-content-space-between">
 					<label for="guide-vocals">
 						{# MSG: Label for how loud the separated singer's voice is mixed back into a karaoke track, as a guide. #} {% trans %}Guide vocals volume{% endtrans %}
@@ -721,15 +713,15 @@
 				{% if charts_available %}
 				<label class="panel-block px-5 py-3 is-justify-content-space-between">
 					<span>
-						{# MSG: Checkbox label for making note charts for new songs automatically. #} {% trans %}Make note charts for new songs{% endtrans %}
+						{# MSG: Checkbox label for making note charts of songs downloaded to be made karaoke. #} {% trans %}Make note charts for karaoke songs{% endtrans %}
 						{# MSG: Help text under the note chart setting. #}
 						<span class="is-block is-size-7 has-text-grey-light">{% trans %}The singer's voice is separated out of the song, or its original recording for a karaoke track, and its melody turned into notes. Songs with a chart are scored by the notes hit.{% endtrans %}</span>
 					</span>
 					<input id="pref-make-charts" type="checkbox" class="user-preference-checkbox switch ml-4 mr-0" data-pref="make_charts" {% if make_charts == True %}checked{% endif %}>
 				</label>
 				<div class="panel-block is-block px-5 py-3">
-					{# MSG: Button that gets every song in the library ready: its karaoke track and note chart. #}
-					<a id="make-all-charts" class="button is-fullwidth">{% trans %}Get the whole library ready{% endtrans %}</a>
+					{# MSG: Button that finishes getting every song picked to be made karaoke ready: its karaoke track and note chart. #}
+					<a id="make-all-charts" class="button is-fullwidth">{% trans %}Finish getting karaoke songs ready{% endtrans %}</a>
 					<p id="chart-progress" class="is-size-7 has-text-grey-light mt-2"></p>
 				</div>
 				{% endif %}

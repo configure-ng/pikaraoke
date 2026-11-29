@@ -51,9 +51,10 @@ def _rows(response):
     return body[start : body.index("</ul>", start)]
 
 
-def _search(client, results, library_matches):
+def _search(client, results, library_matches, karaoke_available=False):
     k = MagicMock()
     k.db.get_paths_by_youtube_ids.return_value = library_matches
+    k.processing_manager.available = karaoke_available
     with (
         patch("pikaraoke.routes.search.get_karaoke_instance", return_value=k),
         patch("pikaraoke.routes.search.get_site_name", return_value="PiKaraoke"),
@@ -237,5 +238,38 @@ class TestDownloadRequiresName:
         resp = self._download(api_client, body)
         assert resp.status_code == 200
         mock_get_instance.return_value.download_manager.queue_download.assert_called_once_with(
-            "https://www.youtube.com/watch?v=dQw4w9WgXcQ", False, "Tester", "T"
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ", False, "Tester", "T", False
+        )
+
+
+class TestAsIsOrKaraoke:
+    @pytest.fixture
+    def api_client(self):
+        app = Flask(__name__)
+        Babel(app)
+        app.register_blueprint(search_api_bp)
+        return app.test_client()
+
+    def test_a_download_asks_as_is_or_karaoke_with_the_ai_add_on(self, client):
+        resp, _ = _search(client, [], {}, karaoke_available=True)
+        assert 'id="version-modal"' in resp.get_data(as_text=True)
+
+    def test_without_the_add_on_a_download_is_as_is(self, client):
+        resp, _ = _search(client, [], {})
+        assert 'id="version-modal"' not in resp.get_data(as_text=True)
+
+    @patch("pikaraoke.routes.search_api.get_karaoke_instance")
+    def test_the_choice_reaches_the_download(self, mock_get_instance, api_client):
+        body = {
+            "song_url": "dQw4w9WgXcQ",
+            "song_title": "T",
+            "song_added_by": "Tester",
+            "karaoke": True,
+        }
+
+        resp = api_client.post("/api/download", json=body)
+
+        assert resp.status_code == 200
+        mock_get_instance.return_value.download_manager.queue_download.assert_called_once_with(
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ", False, "Tester", "T", True
         )

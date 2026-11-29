@@ -42,10 +42,9 @@ class PreferenceManager:
         # drawn on the TV with each singer's pitch while the guide is on.
         "make_charts": True,
         "note_guide": True,
-        # Karaoke tracks: songs with their own vocals have them separated out
+        # Songs downloaded to be made karaoke have their vocals separated out
         # (the AI add-on), and play without them, or with this much of them
         # (0-1) mixed back in as a guide.
-        "make_karaoke": True,
         "guide_vocals": 0.0,
         # Lets lyrics be picked from Genius on the processing page.
         "genius_token": "",

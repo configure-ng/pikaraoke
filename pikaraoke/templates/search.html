@@ -134,6 +134,11 @@
 		width: 100%;
 		height: 100%;
 	}
+	/* The download choices carry a line of help text; Bulma buttons are one line. */
+	.version-choice {
+		height: auto;
+		white-space: normal;
+	}
 	/* Overlays the dead player so the modal keeps its shape. */
 	#modal-video-error {
 		position: absolute;
@@ -290,23 +295,48 @@
 			});
 		});
 
+		// Whether to make the song karaoke or keep it as is: asked each time,
+		// as the two are different downloads. Without the AI add-on a song can
+		// only be kept as is. Rejects when the dialog is dismissed.
+		function chooseVersion() {
+			const d = $.Deferred();
+			if (!{{ karaoke_available | tojson }}) {
+				return d.resolve(false);
+			}
+			const $modal = $("#version-modal").addClass("is-active");
+			const close = function (karaoke) {
+				$modal.removeClass("is-active").find("button, .modal-background").off("click.version");
+				if (karaoke === null) d.reject();
+				else d.resolve(karaoke);
+			};
+			$("#version-as-is").on("click.version", function () { close(false); });
+			$("#version-karaoke").on("click.version", function () { close(true); });
+			$modal.find(".delete, .modal-background").on("click.version", function () { close(null); });
+			return d;
+		}
+
 		// This POST only hands the song to the download worker, which runs yt-dlp
 		// afterwards, so no caller may report that the file has arrived. Completion
 		// comes back later on the song_downloaded socket event.
 		function requestDownload(songUrl, songTitle, addToQueue, onSettled) {
 			resolveSinger().done(function (name) {
-				$.ajax({
-					url: "{{ url_for('search_api.download') }}",
-					type: "POST",
-					contentType: "application/json",
-					data: JSON.stringify({
-						song_url: songUrl,
-						song_title: songTitle || "",
-						song_added_by: name,
-						queue: addToQueue,
-					}),
-					success: function () { onSettled(true); },
-					error: function () { onSettled(false); },
+				chooseVersion().done(function (karaoke) {
+					$.ajax({
+						url: "{{ url_for('search_api.download') }}",
+						type: "POST",
+						contentType: "application/json",
+						data: JSON.stringify({
+							song_url: songUrl,
+							song_title: songTitle || "",
+							song_added_by: name,
+							queue: addToQueue,
+							karaoke: karaoke,
+						}),
+						success: function () { onSettled(true); },
+						error: function () { onSettled(false); },
+					});
+				}).fail(function () {
+					onSettled(false);
 				});
 			}).fail(function () {
 				// Dialog dismissed: undo the pending state the caller showed.
@@ -490,6 +520,39 @@
 {# MSG: Subtitle under the Add New heading, explaining that this page gets songs the machine does not have. #}
 <p class="subtitle is-6">{% trans %}Add new songs from YouTube{% endtrans %}</p>
 {% endblock %} {% block content %}
+
+{% if karaoke_available %}
+<div id="version-modal" class="modal">
+	<div class="modal-background"></div>
+	<div class="modal-card">
+		<header class="modal-card-head">
+			{# MSG: Title of the dialog asking how a song being downloaded should be kept. #}
+			<p class="modal-card-title">{% trans %}How do you want this song?{% endtrans %}</p>
+			<button class="delete" aria-label="close"></button>
+		</header>
+		<section class="modal-card-body">
+			<button id="version-as-is" class="button is-fullwidth is-justify-content-flex-start mb-3 version-choice">
+				<span class="icon is-medium"><i class="ph ph-video is-size-4"></i></span>
+				<span class="has-text-left">
+					{# MSG: Choice of downloading a song exactly as it is on YouTube. #}
+					<strong class="is-block">{% trans %}As is{% endtrans %}</strong>
+					{# MSG: Help text under the as is choice. #}
+					<span class="is-size-7">{% trans %}The video exactly as it is on YouTube. Best for karaoke videos.{% endtrans %}</span>
+				</span>
+			</button>
+			<button id="version-karaoke" class="button is-fullwidth is-primary is-justify-content-flex-start version-choice">
+				<span class="icon is-medium"><i class="ph ph-microphone-stage is-size-4"></i></span>
+				<span class="has-text-left">
+					{# MSG: Choice of making a downloaded song karaoke. #}
+					<strong class="is-block">{% trans %}Make karaoke{% endtrans %}</strong>
+					{# MSG: Help text under the make karaoke choice. #}
+					<span class="is-size-7">{% trans %}The singer's voice taken out and the lyrics timed word by word, on a plain background. Takes a few minutes; it plays once ready.{% endtrans %}</span>
+				</span>
+			</button>
+		</section>
+	</div>
+</div>
+{% endif %}
 
 <div>
 	{% include 'partials/singer_field.html' %}

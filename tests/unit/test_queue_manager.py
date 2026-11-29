@@ -456,6 +456,25 @@ class TestQueueManagerPopNext:
         assert len(queue_manager.queue) == 1
         assert queue_manager.queue[0]["file"] == "/songs/song2---def.mp4"
 
+    def test_a_song_not_ready_waits_and_the_next_goes_first(self, preferences, events):
+        waiting = {"/songs/song1---abc.mp4"}
+        qm = QueueManager(
+            preferences=preferences,
+            events=events,
+            filename_from_path=extract_title,
+            is_ready=lambda song: song not in waiting,
+        )
+        qm.enqueue("/songs/song1---abc.mp4", "User1")
+        qm.enqueue("/songs/song2---def.mp4", "User2")
+
+        assert [s["file"] for s in qm.ready_songs()] == ["/songs/song2---def.mp4"]
+        assert qm.pop_next()["file"] == "/songs/song2---def.mp4"
+        assert qm.pop_next() is None
+        assert [s["file"] for s in qm.queue] == ["/songs/song1---abc.mp4"]
+
+        waiting.clear()
+        assert qm.pop_next()["file"] == "/songs/song1---abc.mp4"
+
     def test_pop_next_from_empty_queue(self, queue_manager):
         """Popping from empty queue should return None."""
         song = queue_manager.pop_next()

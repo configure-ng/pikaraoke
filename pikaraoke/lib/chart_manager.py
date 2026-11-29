@@ -92,7 +92,7 @@ class ChartManager:
         get_query: Callable[[str, dict], str],
         get_duration: Callable[[str], float | None],
         notify: Callable[[], None],
-        is_enabled: Callable[[], bool] = lambda: True,
+        is_enabled: Callable[[str], bool] = lambda song: True,
         available: Callable[[], bool] = charts_available,
         locate: Callable[..., Aligned | None] = locate_original,
         download: Callable[[str, str], str | None] = _download_original,
@@ -142,7 +142,7 @@ class ChartManager:
 
     def request(self, song_path: str) -> None:
         """Make a song's chart in the background, unless that has been tried."""
-        if not self._is_enabled() or not self.available or self._defer(song_path):
+        if not self._is_enabled(song_path) or not self.available or self._defer(song_path):
             return
         if song_path in self._pending or song_path == self._making:
             return

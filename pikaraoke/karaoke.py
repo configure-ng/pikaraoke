@@ -19,6 +19,7 @@ from pikaraoke.lib.duration_populator import DurationPopulator
 from pikaraoke.lib.events import EventSystem
 from pikaraoke.lib.ffmpeg import (
     AudioTracks,
+    KaraokeVersion,
     get_ffmpeg_version,
     is_transpose_enabled,
     supports_hardware_h264_encoding,
@@ -48,6 +49,9 @@ from pikaraoke.lib.url_prefix import append_base_path_to_url
 from pikaraoke.lib.youtube_dl import get_youtubedl_version, upgrade_youtubedl
 from pikaraoke.pipeline.workers.calls import Workers
 from pikaraoke.version import __version__ as VERSION
+
+# What a song made karaoke plays on, in place of its video (an ffmpeg colour).
+KARAOKE_BACKGROUND = "black"
 
 
 class SongInUseError(Exception):
@@ -275,7 +279,7 @@ class Karaoke:
             filename_from_path=self.song_manager.display_name_from_path,
             streaming_format=self.streaming_format,
             base_path=self.url_base_path,
-            audio_tracks=self._audio_tracks,
+            karaoke_version=self._karaoke_version,
         )
 
         # Event bridging: the coordinator wires manager events to the UI (SocketIO/notifications).
@@ -326,6 +330,8 @@ class Karaoke:
             get_available_songs=lambda: self.song_manager.songs,
             # Bound late: play history is built below.
             get_turns_taken=lambda: self.play_history.get_turns_taken(),
+            # Bound late: the processing manager is built below.
+            is_ready=self.is_ready_to_sing,
         )
 
         # Singers own the one row per performer that plays and favourites hang
@@ -372,7 +378,7 @@ class Karaoke:
             on_pitch=self._send_pitch,
         )
 
-        # Looks up timed lyrics for songs, at download and on first play.
+        # Looks up timed lyrics for songs picked to be made karaoke.
         self.lyrics_manager = LyricsManager(
             db=self.db,
             events=self.events,
@@ -380,6 +386,7 @@ class Karaoke:
             get_query=self._lyrics_query,
             get_duration=self.db.get_duration,
             notify=self.update_now_playing_socket,
+            is_enabled=self.db.is_karaoke,
             queue_position=self._queue_position,
         )
 
@@ -402,7 +409,7 @@ class Karaoke:
             get_duration=self.db.get_duration,
             display_name=self.song_manager.display_name_from_path,
             notify=self.update_now_playing_socket,
-            is_enabled=lambda: bool(self.preferences.get_or_default("make_karaoke")),
+            is_enabled=self.db.is_karaoke,
             make_charts=lambda: bool(self.preferences.get_or_default("make_charts")),
             queue_position=self._queue_position,
         )
@@ -418,7 +425,8 @@ class Karaoke:
             get_query=self._lyrics_query,
             get_duration=self.db.get_duration,
             notify=self.update_now_playing_socket,
-            is_enabled=lambda: bool(self.preferences.get_or_default("make_charts")),
+            is_enabled=lambda song: self.db.is_karaoke(song)
+            and bool(self.preferences.get_or_default("make_charts")),
             queue_position=self._queue_position,
             defer=self.processing_manager.owns,
         )
@@ -851,10 +859,11 @@ class Karaoke:
         """
         if self.playback_controller.is_playing:
             return self.playback_controller.skip()
-        if not self.queue_manager.queue:
+        ready = self.queue_manager.ready_songs()
+        if not ready:
             logging.warning("Tried to skip, but nothing is playing or queued!")
             return False
-        cued = self.queue_manager.queue[0]
+        cued = ready[0]
         # MSG: Message shown after the song is skipped, will be followed by song name
         self.events.emit("notification", _("Skip: %s") % cued["title"], "info")
         return self.queue_manager.queue_edit(cued["file"], "delete")
@@ -899,7 +908,8 @@ class Karaoke:
         Returns:
             Dictionary with now playing info, queue preview, and volume.
         """
-        queue = self.queue_manager.queue
+        # Songs still being made karaoke wait, so the next to play is the first ready.
+        queue = self.queue_manager.ready_songs()
         next_song = queue[0] if queue else None
         # The song behind the queue head. While a song plays, the head is the next
         # to play and this is the one after; when a song waits to start, the head
@@ -950,8 +960,8 @@ class Karaoke:
             self.socketio.emit("pitch", pitch, room="splash", namespace="/")
 
     def make_all_charts(self) -> int:
-        """Get every song not yet ready (processed, charted) ready; how many."""
-        paths = self.db.get_paths_not_ready()
+        """Get every karaoke song not yet ready (processed, charted) ready; how many."""
+        paths = self.db.get_karaoke_paths_not_ready()
         for path in paths:
             self.prepare_song(path)
         return len(paths)
@@ -970,13 +980,23 @@ class Karaoke:
             self.chart_manager.request(song_path)
             self.chart_manager.retry_failed(song_path)
 
-    def _audio_tracks(self, song_path: str) -> AudioTracks | None:
-        """The karaoke track a song plays with, if it has been made one."""
-        track = self.processing_manager.karaoke_track(song_path)
-        if track is None:
+    def _karaoke_version(self, song_path: str) -> KaraokeVersion | None:
+        """How a song plays if it was picked to be made karaoke; None as is."""
+        if not self.db.is_karaoke(song_path):
             return None
-        guide = float(self.preferences.get_or_default("guide_vocals"))
-        return AudioTracks(karaoke=track[0], vocals=track[1], vocals_volume=guide)
+        track = self.processing_manager.karaoke_track(song_path)
+        tracks = None
+        if track is not None:
+            guide = float(self.preferences.get_or_default("guide_vocals"))
+            tracks = AudioTracks(karaoke=track[0], vocals=track[1], vocals_volume=guide)
+        return KaraokeVersion(background=KARAOKE_BACKGROUND, tracks=tracks)
+
+    def is_ready_to_sing(self, song_path: str) -> bool:
+        """Whether a queued song can start: one being made karaoke waits for
+        its processing, and the songs behind it go first."""
+        if not self.db.is_karaoke(song_path) or not self.processing_manager.available:
+            return True
+        return self.processing_manager.status(song_path) not in (None, "queued", "processing")
 
     def genius_client(self) -> GeniusClient:
         """A Genius client for the token set now (it can change in settings)."""
@@ -986,10 +1006,18 @@ class Karaoke:
         return self._genius[1]
 
     def prepare_library(self) -> None:
-        """Get every song in the library ready, a song at a time in the
+        """Finish getting the karaoke songs ready, a song at a time in the
         background; songs queued to sing are done first."""
-        for path in self.db.get_all_song_paths():
-            self.prepare_song(path)
+        self.make_all_charts()
+
+    def make_karaoke(self, song_path: str) -> bool:
+        """Pick a song in the library to be made karaoke, and start on it."""
+        if not self.processing_manager.available or self.db.get_song_identity(song_path)[0] is None:
+            return False
+        self.db.set_karaoke(song_path)
+        self.prepare_song(song_path)
+        self.update_now_playing_socket()
+        return True
 
     def _queue_position(self, song_path: str) -> int | None:
         """Where a song is in the singing queue, or None if it is not queued."""
@@ -1019,14 +1047,19 @@ class Karaoke:
         if self.socketio:
             self.socketio.emit("now_playing", self.get_now_playing(), namespace="/")
 
-    def register_downloaded_song(self, song_path: str, youtube_id: str | None) -> None:
+    def register_downloaded_song(
+        self, song_path: str, youtube_id: str | None, karaoke: bool = False
+    ) -> None:
         """Add a finished download to the library, then announce it to browsers.
 
         Registration happens first so the queue link the search page swaps in on
-        this event resolves against a song the library already knows about.
+        this event resolves against a song the library already knows about. A
+        song downloaded to be made karaoke is started on; any other plays as is.
         """
         self.song_manager.register_download(song_path)
-        self.lyrics_manager.request(song_path)
+        if karaoke and self.processing_manager.available:
+            self.db.set_karaoke(song_path)
+            self.prepare_song(song_path)
         if self.socketio:
             self.socketio.emit(
                 "song_downloaded",
@@ -1056,7 +1089,7 @@ class Karaoke:
                 # autoplay off, the head of the queue waits for a manual start.
                 autoplay = self.preferences.get_or_default("autoplay")
                 if (
-                    len(self.queue_manager.queue) > 0
+                    self.queue_manager.ready_songs()
                     and not self.playback_controller.is_playing
                     and (autoplay or self.playback_controller.start_requested)
                 ):

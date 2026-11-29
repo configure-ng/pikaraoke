@@ -59,7 +59,7 @@ class _Room:
             get_query=lambda path, row: "夜に駆ける YOASOBI",
             get_duration=lambda path: 270,
             notify=self._notify,
-            is_enabled=lambda: self.enabled,
+            is_enabled=lambda song: self.enabled,
             available=lambda: available,
             locate=locate,
             download=download,

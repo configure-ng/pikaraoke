@@ -14,7 +14,7 @@ from threading import Thread
 from typing import Any
 
 from pikaraoke.lib.events import EventSystem
-from pikaraoke.lib.ffmpeg import AudioTracks, build_ffmpeg_cmd
+from pikaraoke.lib.ffmpeg import KaraokeVersion, build_ffmpeg_cmd
 from pikaraoke.lib.file_resolver import FileResolver, is_transcoding_required
 from pikaraoke.lib.preference_manager import PreferenceManager
 from pikaraoke.lib.url_prefix import normalize_url_base_path
@@ -85,7 +85,7 @@ class StreamManager:
         preferences: PreferenceManager,
         streaming_format: str = "hls",
         base_path: str = "",
-        audio_tracks: Callable[[str], AudioTracks | None] = lambda path: None,
+        karaoke_version: Callable[[str], KaraokeVersion | None] = lambda path: None,
     ) -> None:
         """Initialize the stream manager.
 
@@ -93,10 +93,10 @@ class StreamManager:
             preferences: PreferenceManager instance for configuration.
             streaming_format: Video streaming format ('hls' or 'mp4').
             base_path: URL path prefix when PiKaraoke is hosted under a subpath.
-            audio_tracks: A song's karaoke track, to play in place of its audio.
+            karaoke_version: How a song made karaoke plays, in place of its video and audio.
         """
         self.preferences = preferences
-        self._audio_tracks = audio_tracks
+        self._karaoke_version = karaoke_version
         self.streaming_format = streaming_format
         self.ffmpeg_process = None
         self.ffmpeg_log: Queue | None = None
@@ -131,7 +131,7 @@ class StreamManager:
         )
 
         is_hls = streaming_format == "hls"
-        tracks = self._audio_tracks(file_path)
+        karaoke = self._karaoke_version(file_path)
 
         requires_transcoding = (
             semitones != 0
@@ -139,7 +139,7 @@ class StreamManager:
             or is_transcoding_required(file_path)
             or avsync != 0
             or is_hls
-            or tracks is not None
+            or karaoke is not None
         )
 
         logging.debug(f"Requires transcoding: {requires_transcoding}")
@@ -165,7 +165,7 @@ class StreamManager:
             is_buffering_complete = True
         else:
             is_transcoding_complete, is_buffering_complete = self._transcode_file(
-                fr, semitones, is_hls, tracks
+                fr, semitones, is_hls, karaoke
             )
 
         subtitle_url = None
@@ -209,7 +209,11 @@ class StreamManager:
         return False
 
     def _transcode_file(
-        self, fr: FileResolver, semitones: int, is_hls: bool, tracks: AudioTracks | None = None
+        self,
+        fr: FileResolver,
+        semitones: int,
+        is_hls: bool,
+        karaoke: KaraokeVersion | None = None,
     ) -> tuple[bool, bool]:
         """Transcode a file using FFmpeg.
 
@@ -217,7 +221,7 @@ class StreamManager:
             fr: FileResolver instance with file information.
             semitones: Semitones to transpose.
             is_hls: Whether to use HLS streaming format.
-            tracks: The karaoke track to play in place of the file's audio.
+            karaoke: The karaoke version to play in place of the file's video and audio.
 
         Returns:
             Tuple of (is_transcoding_complete, is_buffering_complete).
@@ -242,7 +246,7 @@ class StreamManager:
             complete_transcode_before_play,
             avsync,
             cdg_pixel_scaling,
-            tracks,
+            karaoke,
         )
         self.ffmpeg_process = ffmpeg_cmd.run_async(pipe_stderr=True, pipe_stdin=True)
 
