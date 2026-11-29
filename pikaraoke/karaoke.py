@@ -13,15 +13,17 @@ import qrcode
 from flask_babel import _
 from qrcode.image.pure import PyPNGImage
 
-from pikaraoke.lib.chart_manager import ChartManager
+from pikaraoke.lib.chart_manager import ChartManager, pitch_maker
 from pikaraoke.lib.download_manager import DownloadManager
 from pikaraoke.lib.duration_populator import DurationPopulator
 from pikaraoke.lib.events import EventSystem
 from pikaraoke.lib.ffmpeg import (
+    AudioTracks,
     get_ffmpeg_version,
     is_transpose_enabled,
     supports_hardware_h264_encoding,
 )
+from pikaraoke.lib.genius import GeniusClient
 from pikaraoke.lib.get_platform import (
     get_data_directory,
     get_os_version,
@@ -36,6 +38,7 @@ from pikaraoke.lib.network import get_ip
 from pikaraoke.lib.play_history_manager import PlayHistoryManager
 from pikaraoke.lib.playback_controller import PlaybackController
 from pikaraoke.lib.preference_manager import PreferenceManager
+from pikaraoke.lib.processing_manager import ProcessingManager
 from pikaraoke.lib.queue_manager import PLACEHOLDER_SINGERS, QueueManager
 from pikaraoke.lib.score_keeper import PlaybackState, ScoreKeeper
 from pikaraoke.lib.singer_manager import SingerManager, normalize_name
@@ -43,6 +46,7 @@ from pikaraoke.lib.song_manager import SongManager
 from pikaraoke.lib.sound_manager import SoundManager
 from pikaraoke.lib.url_prefix import append_base_path_to_url
 from pikaraoke.lib.youtube_dl import get_youtubedl_version, upgrade_youtubedl
+from pikaraoke.pipeline.workers.calls import Workers
 from pikaraoke.version import __version__ as VERSION
 
 
@@ -271,6 +275,7 @@ class Karaoke:
             filename_from_path=self.song_manager.display_name_from_path,
             streaming_format=self.streaming_format,
             base_path=self.url_base_path,
+            audio_tracks=self._audio_tracks,
         )
 
         # Event bridging: the coordinator wires manager events to the UI (SocketIO/notifications).
@@ -378,17 +383,43 @@ class Karaoke:
             queue_position=self._queue_position,
         )
 
-        # Makes note charts with the chart add-on, after each lyrics lookup.
+        # The AI add-on's models, in worker processes the karaoke pipeline and
+        # the note charts share. Bound late: the processing manager keeps the log.
+        self.workers = Workers(
+            os.path.join(get_data_directory(), "models"),
+            on_log=lambda line: self.processing_manager.log.add(line),
+        )
+        self._genius: tuple[str, GeniusClient] | None = None
+
+        # Makes karaoke tracks of songs with their own vocals, after each
+        # lyrics lookup: the vocals separated out, the lyrics timed to them.
+        self.processing_manager = ProcessingManager(
+            db=self.db,
+            events=self.events,
+            workers=self.workers,
+            genius=self.genius_client,
+            get_now_playing=lambda: playback.now_playing_filename,
+            get_duration=self.db.get_duration,
+            display_name=self.song_manager.display_name_from_path,
+            notify=self.update_now_playing_socket,
+            is_enabled=lambda: bool(self.preferences.get_or_default("make_karaoke")),
+            queue_position=self._queue_position,
+        )
+        self.events.on("lyrics_looked_up", self.processing_manager.request)
+        self._relay_to_browser("processing_update")
+
+        # Makes note charts of karaoke tracks from their original recordings.
         self.chart_manager = ChartManager(
             db=self.db,
             events=self.events,
-            model_dir=os.path.join(get_data_directory(), "models"),
+            make_pitch=pitch_maker(self.workers.stem),
             get_now_playing=lambda: playback.now_playing_filename,
             get_query=self._lyrics_query,
             get_duration=self.db.get_duration,
             notify=self.update_now_playing_socket,
             is_enabled=lambda: bool(self.preferences.get_or_default("make_charts")),
             queue_position=self._queue_position,
+            defer=self.processing_manager.owns,
         )
         # Songs are got ready (lyrics, note chart) ahead of being sung: when
         # queued, and the whole library in the background once it is loaded.
@@ -845,6 +876,7 @@ class Karaoke:
     def stop(self) -> None:
         """Stop the karaoke run loop."""
         self.sound_manager.stop()
+        self.workers.stop()
         self._keep_awake.stop()
         self.running = False
 
@@ -915,24 +947,40 @@ class Karaoke:
             self.socketio.emit("pitch", pitch, room="splash", namespace="/")
 
     def make_all_charts(self) -> int:
-        """Queue a chart for every song without one; how many were queued."""
-        paths = self.db.get_paths_without_chart()
+        """Get every song not yet ready (processed, charted) ready; how many."""
+        paths = self.db.get_paths_not_ready()
         for path in paths:
             self.prepare_song(path)
         return len(paths)
 
     def prepare_song(self, song_path: str) -> None:
-        """Get a song ready to sing in the background: its lyrics, then its chart.
+        """Get a song ready to sing in the background: its lyrics, then its
+        karaoke track (when it has vocals of its own), then its chart.
 
         A song never looked up goes through the lyrics lookup first: it may find
-        the original recording, and the chart follows when it ends.
+        the original recording, and the rest follows when it ends.
         """
         row = self.db.get_lyrics(song_path)
         if row is not None and row["status"] is None:
             self.lyrics_manager.request(song_path)
-        else:
+        elif not self.processing_manager.request(song_path):
             self.chart_manager.request(song_path)
             self.chart_manager.retry_failed(song_path)
+
+    def _audio_tracks(self, song_path: str) -> AudioTracks | None:
+        """The karaoke track a song plays with, if it has been made one."""
+        track = self.processing_manager.karaoke_track(song_path)
+        if track is None:
+            return None
+        guide = float(self.preferences.get_or_default("guide_vocals"))
+        return AudioTracks(karaoke=track[0], vocals=track[1], vocals_volume=guide)
+
+    def genius_client(self) -> GeniusClient:
+        """A Genius client for the token set now (it can change in settings)."""
+        token = self.preferences.get_or_default("genius_token")
+        if self._genius is None or self._genius[0] != token:
+            self._genius = (token, GeniusClient(api_token=token))
+        return self._genius[1]
 
     def prepare_library(self) -> None:
         """Get every song in the library ready, a song at a time in the

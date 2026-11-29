@@ -33,7 +33,7 @@
 				let timeoutId = setTimeout(function() {
 					$this.attr("data-start-value", val);
 
-					if (pref == "bg_music_volume" || pref == "volume") {
+					if (pref == "bg_music_volume" || pref == "volume" || pref == "guide_vocals") {
 						val = val / 100;
 					}
 					changePreferences(pref, val);
@@ -60,8 +60,8 @@
 			if ($("#make-all-charts").length) showChartProgress();
 			$("#make-all-charts").click(function () {
 				$.post("{{ url_for('notes.make_all') }}").done(function (result) {
-					// {# MSG: Notification after queueing note charts; %(count)s is the number of songs. #}
-					var queued = {{ _('Making note charts for %(count)s songs in the background.', count='COUNT') | tojson }};
+					// {# MSG: Notification after queueing songs to get ready (karaoke track, note chart); %(count)s is the number of songs. #}
+					var queued = {{ _('Getting %(count)s songs ready in the background.', count='COUNT') | tojson }};
 					showNotification(queued.replace("COUNT", result.queued), "is-success");
 					setTimeout(showChartProgress, 1000);
 				});
@@ -683,32 +683,61 @@
 
 			<header class="card-header py-3 px-5 collapsible-header is-collapsed">
 				<div>
-					{# MSG: Header of the settings section for note charts: the melody of each song as notes to sing along to. #}
-					<h3 class="m-0">{% trans %}Note charts{% endtrans %}</h3>
-					{# MSG: One-line summary under the Note charts heading. #}
-					<span class="section-summary is-size-7 has-text-grey-light">{% trans %}Melody bars on the TV, made from each song's original recording{% endtrans %}</span>
+					{# MSG: Header of the settings section for karaoke tracks and note charts, made with the AI add-on. #}
+					<h3 class="m-0">{% trans %}Karaoke tracks and note charts{% endtrans %}</h3>
+					{# MSG: One-line summary under the Karaoke tracks and note charts heading. #}
+					<span class="section-summary is-size-7 has-text-grey-light">{% trans %}Vocals taken out of songs, lyrics timed word by word, melody bars on the TV{% endtrans %}</span>
 				</div>
 			</header>
 			<div class="collapsible-content panel is-shadowless mb-0">
+				{% if karaoke_available %}
+				<label class="panel-block px-5 py-3 is-justify-content-space-between">
+					<span>
+						{# MSG: Checkbox label for making karaoke tracks of new songs automatically. #} {% trans %}Make karaoke tracks of new songs{% endtrans %}
+						{# MSG: Help text under the karaoke track setting. #}
+						<span class="is-block is-size-7 has-text-grey-light">{% trans %}A song with its own singer has the voice separated out, plays without it, and has its lyrics timed to it word by word. Follow it on the Processing page.{% endtrans %}</span>
+					</span>
+					<input id="pref-make-karaoke" type="checkbox" class="user-preference-checkbox switch ml-4 mr-0" data-pref="make_karaoke" {% if make_karaoke == True %}checked{% endif %}>
+				</label>
+				<div class="panel-block px-5 py-3 is-justify-content-space-between">
+					<label for="guide-vocals">
+						{# MSG: Label for how loud the separated singer's voice is mixed back into a karaoke track, as a guide. #} {% trans %}Guide vocals volume{% endtrans %}
+						{# MSG: Help text under the guide vocals volume. #}
+						<span class="is-block is-size-7 has-text-grey-light">{% trans %}0 plays karaoke tracks without the singer. Takes effect from the next song.{% endtrans %}</span>
+					</label>
+					<input id="guide-vocals" class="user-preference-input input is-flex-shrink-0 ml-4" type="number" min="0" max="100" step="5" data-pref="guide_vocals" data-start-value="{{ guide_vocals }}" value="{{ guide_vocals }}" />
+				</div>
+				{% if admin %}
+				<div class="panel-block px-5 py-3 is-justify-content-space-between">
+					<label for="genius-token">
+						{# MSG: Label for the Genius API token, which lets lyrics be picked from Genius. #} {% trans %}Genius API token{% endtrans %}
+						{# MSG: Help text under the Genius API token. #}
+						<span class="is-block is-size-7 has-text-grey-light">{% trans %}Optional: lets a song's lyrics be picked from Genius on the Processing page. Get one at genius.com/api-clients.{% endtrans %}</span>
+					</label>
+					<input id="genius-token" class="user-preference-input input is-flex-shrink-0 ml-4" type="password" autocomplete="off" data-pref="genius_token" data-start-value="{{ genius_token }}" value="{{ genius_token }}" />
+				</div>
+				{% endif %}
+				{% endif %}
 				{% if charts_available %}
 				<label class="panel-block px-5 py-3 is-justify-content-space-between">
 					<span>
 						{# MSG: Checkbox label for making note charts for new songs automatically. #} {% trans %}Make note charts for new songs{% endtrans %}
 						{# MSG: Help text under the note chart setting. #}
-						<span class="is-block is-size-7 has-text-grey-light">{% trans %}The singer's voice is separated out of the song's original recording and its melody turned into notes. Songs with a chart are scored by the notes hit.{% endtrans %}</span>
+						<span class="is-block is-size-7 has-text-grey-light">{% trans %}The singer's voice is separated out of the song, or its original recording for a karaoke track, and its melody turned into notes. Songs with a chart are scored by the notes hit.{% endtrans %}</span>
 					</span>
 					<input id="pref-make-charts" type="checkbox" class="user-preference-checkbox switch ml-4 mr-0" data-pref="make_charts" {% if make_charts == True %}checked{% endif %}>
 				</label>
 				<div class="panel-block is-block px-5 py-3">
-					{# MSG: Button that makes note charts for every song in the library that has none. #}
-					<a id="make-all-charts" class="button is-fullwidth">{% trans %}Make charts for the whole library{% endtrans %}</a>
+					{# MSG: Button that gets every song in the library ready: its karaoke track and note chart. #}
+					<a id="make-all-charts" class="button is-fullwidth">{% trans %}Get the whole library ready{% endtrans %}</a>
 					<p id="chart-progress" class="is-size-7 has-text-grey-light mt-2"></p>
 				</div>
-				{% else %}
+				{% endif %}
+				{% if not karaoke_available %}
 				<div class="panel-block is-block px-5 py-3">
-					{# MSG: Shown in settings when the note chart add-on is not installed. #}
-					<p>{% trans %}Note charts need the chart add-on, which is not installed. Run the installer again and choose to add it.{% endtrans %}</p>
-					{# MSG: Help text explaining what the note chart add-on needs. #}
+					{# MSG: Shown in settings when the AI add-on is not installed. #}
+					<p>{% trans %}Karaoke tracks need the AI add-on, which is not installed. Run the installer again and choose to add it.{% endtrans %}</p>
+					{# MSG: Help text explaining what the AI add-on needs. #}
 					<p class="is-size-7 has-text-grey-light mt-1">{% trans %}It downloads several gigabytes and works best with an NVIDIA or AMD graphics card. Without it, the TV still draws each singer's pitch.{% endtrans %}</p>
 				</div>
 				{% endif %}

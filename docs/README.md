@@ -27,6 +27,7 @@ Love PiKaraoke? This project is independently maintained and free for everyone t
 - [Microphones](#microphones)
 - [Lyrics](#lyrics-for-videos-without-them)
 - [Note guide](#note-guide-and-note-charts)
+- [Karaoke tracks](#karaoke-tracks-from-ordinary-songs)
 - [Docker](#docker-instructions)
 - [Screenshots](#screenshots)
 - [Contributing](#contributing)
@@ -129,7 +130,7 @@ Not every karaoke video shows the words. For those, PiKaraoke can put lyrics on 
 Lyrics stay off until someone turns them on. While a song plays, the **Lyrics** buttons on the home page set how they show, and anyone in the room can use them. PiKaraoke remembers the choice for that song.
 
 - **Off / On** for most songs.
-- **Off / Romaji / Kana** for Japanese songs. Romaji spells the words in the Latin alphabet; kana spells every kanji out in hiragana.
+- **Off / On / Romaji / Kana** for Japanese songs. Romaji spells the words in the Latin alphabet; kana spells every kanji out in hiragana.
 - **Earlier / Later** nudges the timing half a second at a time, if the lines run ahead of or behind the music.
 
 Japanese readings come from a dictionary and are right for most lyrics, but a poetic reading a lyricist chose on purpose can come out as the word's usual one. Songs LRCLIB does not have get no lyrics. Lyrics show a line at a time; with a note chart (below), the line fills in as it is sung.
@@ -138,14 +139,26 @@ Japanese readings come from a dictionary and are right for most lyrics, but a po
 
 While a song plays, the TV can draw a note guide across the top of the screen: each mic's pitch as a line, moving as it is sung. Anyone can turn it on or off with the **Notes** buttons on the home page.
 
-With the **note chart add-on**, the guide also shows the song's melody as bars scrolling toward a "now" line, and they fill in where a singer hits them. Karaoke videos carry no melody, so the add-on makes one from the song's original recording: it separates the singer's voice out of the music with a neural network, tracks its pitch, and turns that into notes. It uses the same original recording the lyrics are lined up against, or finds one on YouTube by name and checks it against the video. Songs with a chart are scored by the notes hit (an octave up or down counts); songs without one are scored as before.
+With the **AI add-on**, the guide also shows the song's melody as bars scrolling toward a "now" line, and they fill in where a singer hits them. A song made a karaoke track (below) gets its chart from its own vocals. Karaoke videos carry no melody, so the add-on makes one from the song's original recording: it separates the singer's voice out of the music with a neural network, tracks its pitch, and turns that into notes. It uses the same original recording the lyrics are lined up against, or finds one on YouTube by name and checks it against the video. Songs with a chart are scored by the notes hit (an octave up or down counts); songs without one are scored as before.
 
 - Charts are made in the background, one song at a time, as soon as a song is downloaded, and for the rest of the library when PiKaraoke starts. Songs in the singing queue are done first, so a chart is usually ready before the song is sung. A chart that failed (YouTube refusing a download, say) is tried once more each time PiKaraoke starts.
 - A chart takes about 30 seconds on a modern graphics card and a few minutes on the CPU. AMD cards compile their kernels the first time, which takes several minutes once.
 - **Earlier / Later** moves the lyrics and the note bars together.
 - Charts are made by machine, so expect most notes to be right, not all: backing vocals, harmonies and very fast passages can confuse them.
 
-The add-on is optional because it is large: PyTorch and the models take 3-6 GB with an NVIDIA card, about 15 GB with an AMD card on Linux. The installers ask whether to add it (or pass `--charts` to `install.sh`, `-Charts` to `install.ps1`), and pick the PyTorch build for the graphics card: CUDA for NVIDIA, ROCm for AMD on Linux, otherwise the CPU.
+## Karaoke tracks from ordinary songs
+
+With the AI add-on, an ordinary music video becomes a karaoke track by itself. When a song is downloaded (and for the rest of the library when PiKaraoke starts), its lead vocals are separated from the music with a neural network. The song then plays with the music alone, and its lyrics are timed to the separated vocals word by word, so the line on the TV fills in as each word is sung. Its note chart is made from the same vocals.
+
+- Lyrics come from the video's YouTube captions when they match the song, else from LRCLIB; with neither, the vocals are written down by speech recognition ([Whisper](https://github.com/openai/whisper)). Whisper force-aligns the lyrics to the vocals and also transcribes them, and each line is placed from whichever of the two placed it best; stretches still in doubt are aligned again on their own, and vocals drowned in reverb are de-reverbed and tried again.
+- A song that is already a karaoke track (no lead vocals, or "karaoke" or "off vocal" in its title) is left as it is, and gets lyrics and a chart from its original recording as above.
+- **Guide vocals volume** in Settings mixes some of the singer back in, for those who want a guide.
+- The **Processing** page (in the menu, for the host) shows the song being processed and each step, the songs waiting, those done lately, and the add-on's log. A song whose lyrics came out wrong can be processed again with lyrics from another source: the captions, LRCLIB, speech recognition, or a song picked on [Genius](https://genius.com) (with a Genius API token set in Settings). The separated vocals are kept, so this only redoes the lyrics and the chart.
+- A song takes about a minute on a modern graphics card. The karaoke track and vocals are kept in PiKaraoke's data folder, about 10 MB a song, and are removed with the song.
+
+The add-on is optional because it is large: PyTorch and the models take 3-6 GB with an NVIDIA card, about 15 GB with an AMD card on Linux. The installers ask whether to add it (or pass `--ai` to `install.sh`, `-AI` to `install.ps1`), and pick the PyTorch build for the graphics card: CUDA for NVIDIA, ROCm for AMD on Linux, otherwise the CPU.
+
+The lyric timing is ported from [kagebarton's PiKaraoke fork](https://github.com/kagebarton/pikaraoke).
 
 ## Docker instructions
 

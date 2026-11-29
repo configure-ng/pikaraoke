@@ -1,13 +1,15 @@
-"""Tests for getting songs ready to sing ahead of time: lyrics, then note chart."""
+"""Tests for getting songs ready to sing ahead of time: lyrics, then karaoke
+track, then note chart."""
 
 from unittest.mock import MagicMock
 
 from pikaraoke.karaoke import Karaoke
 
 
-def _karaoke(lyrics_status):
+def _karaoke(lyrics_status, processed=False):
     k = MagicMock()
     k.db.get_lyrics.return_value = {"status": lyrics_status}
+    k.processing_manager.request.return_value = processed
     return k
 
 
@@ -28,6 +30,15 @@ def test_a_looked_up_song_gets_its_chart():
     k.chart_manager.request.assert_called_once_with("/songs/a.mp4")
     k.chart_manager.retry_failed.assert_called_once_with("/songs/a.mp4")
     k.lyrics_manager.request.assert_not_called()
+
+
+def test_a_song_with_its_own_vocals_is_made_a_karaoke_track_which_charts_it():
+    k = _karaoke("found", processed=True)
+
+    Karaoke.prepare_song(k, "/songs/a.mp4")
+
+    k.processing_manager.request.assert_called_once_with("/songs/a.mp4")
+    k.chart_manager.request.assert_not_called()
 
 
 def test_the_whole_library_is_prepared():

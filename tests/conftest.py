@@ -33,6 +33,7 @@ _BASE_TEMPLATE_ENDPOINTS = [
     ("/history", "sessions.history"),
     ("/sessions", "sessions.sessions"),
     ("/singers", "singers.singers"),
+    ("/processing", "processing.processing"),
     ("/api/sessions/singers", "sessions_api.get_singers"),
     ("/api/enqueue", "queue_api.enqueue_form"),
     ("/api/singer/favourite", "singers_api.set_favourite"),
@@ -299,6 +300,8 @@ class MockKaraoke:
         self.lyrics_manager = MagicMock()
         self.lyrics_manager.state.return_value = None
         self.chart_manager = MagicMock()
+        self.processing_manager = MagicMock()
+        self.workers = MagicMock()
         self.chart_manager.status.return_value = None
         self.chart_manager.available = False
         self.singer_manager.find.return_value = None

@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from pikaraoke.lib.ffmpeg import (
+    AudioTracks,
     build_ffmpeg_cmd,
     get_ffmpeg_version,
     get_media_duration,
@@ -92,6 +93,27 @@ class TestBuildFfmpegCmdCdg:
         args = build_ffmpeg_cmd(self._fr(cdg_stream=b"cdg stream")).get_args()
         pipe = args.index("pipe:")
         assert args[pipe - 4 : pipe + 1] == ["-f", "cdg", "-copyts", "-i", "pipe:"]
+
+
+class TestBuildFfmpegCmdKaraokeTrack:
+    """A song made a karaoke track plays its music without the vocals."""
+
+    def _fr(self):
+        return TestBuildFfmpegCmdCdg._fr(None)
+
+    @patch("pikaraoke.lib.ffmpeg.supports_hardware_h264_encoding", return_value=False)
+    def test_the_karaoke_track_replaces_the_audio(self, mock_hw):
+        tracks = AudioTracks(karaoke="/data/7/karaoke.m4a", vocals="/data/7/vocals.m4a")
+        args = build_ffmpeg_cmd(self._fr(), tracks=tracks).get_args()
+        assert "/data/7/karaoke.m4a" in args and "/data/7/vocals.m4a" not in args
+        assert args[args.index("-acodec") + 1] == "aac"
+
+    @patch("pikaraoke.lib.ffmpeg.supports_hardware_h264_encoding", return_value=False)
+    def test_guide_vocals_are_mixed_back_in(self, mock_hw):
+        tracks = AudioTracks("/data/7/karaoke.m4a", "/data/7/vocals.m4a", vocals_volume=0.2)
+        args = build_ffmpeg_cmd(self._fr(), tracks=tracks).get_args()
+        graph = args[args.index("-filter_complex") + 1]
+        assert "/data/7/vocals.m4a" in args and "volume=0.2" in graph and "amix" in graph
 
 
 class TestSupportsHardwareH264Encoding:

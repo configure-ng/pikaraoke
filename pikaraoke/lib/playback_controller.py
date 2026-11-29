@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Callable
 from flask_babel import _
 
 from pikaraoke.lib.events import EventSystem
+from pikaraoke.lib.ffmpeg import AudioTracks
 from pikaraoke.lib.file_resolver import delete_stream_files
 from pikaraoke.lib.preference_manager import PreferenceManager
 from pikaraoke.lib.stream_manager import PlaybackResult, StreamManager
@@ -80,6 +81,7 @@ class PlaybackController:
         filename_from_path: Callable[[str, bool], str],
         streaming_format: str = "hls",
         base_path: str = "",
+        audio_tracks: Callable[[str], AudioTracks | None] = lambda path: None,
     ) -> None:
         """Initialize the playback controller.
 
@@ -89,11 +91,12 @@ class PlaybackController:
             filename_from_path: Function to extract display name from path.
             streaming_format: Video streaming format ('hls' or 'mp4').
             base_path: URL path prefix when PiKaraoke is hosted under a subpath.
+            audio_tracks: A song's karaoke track, to play in place of its audio.
         """
         self.preferences = preferences
         self.events = events
         self.filename_from_path = filename_from_path
-        self.stream_manager = StreamManager(preferences, streaming_format, base_path)
+        self.stream_manager = StreamManager(preferences, streaming_format, base_path, audio_tracks)
 
     @property
     def ffmpeg_process(self) -> "subprocess.Popen | None":

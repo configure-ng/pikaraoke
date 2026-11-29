@@ -288,6 +288,28 @@ def download_audio(
     return path[-1]
 
 
+def download_captions(
+    video_url: str, language: str, dest_dir: str, timeout: float = 60
+) -> str | None:
+    """A video's uploader-made captions in one language, as an SRT in dest_dir;
+    None if it has none. YouTube's automatic captions are not taken: they are
+    speech recognition, and worse at singing than the pipeline's own."""
+    cmd = ytdlp_command() + ["-q", "--no-playlist", "--skip-download", "--write-subs"]
+    cmd += ["--sub-langs", f"{language},{language}-.*", "--convert-subs", "srt"]
+    cmd += ["-o", os.path.join(dest_dir, "captions.%(ext)s")] + _js_runtime_args()
+    cmd += ["--", video_url]
+    try:
+        result = subprocess.run(cmd, capture_output=True, timeout=timeout)
+    except (subprocess.TimeoutExpired, OSError) as e:
+        logging.warning(f"Captions download of {video_url} failed: {e}")
+        return None
+    if result.returncode != 0:
+        logging.warning(f"Captions download of {video_url} failed: {result.stderr.decode()[-300:]}")
+    # Named for the language found: captions.en.srt, captions.en-GB.srt.
+    found = sorted(f for f in os.listdir(dest_dir) if f.endswith(".srt"))
+    return os.path.join(dest_dir, found[0]) if found else None
+
+
 def get_search_results(query: str) -> list[SearchResult]:
     """Search YouTube for videos matching the query.
 

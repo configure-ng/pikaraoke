@@ -1,0 +1,233 @@
+"""Tests for ProcessingManager: making karaoke tracks a song at a time, in the background."""
+
+import pytest
+
+from pikaraoke.lib.events import EventSystem
+from pikaraoke.lib.karaoke_database import KaraokeDatabase
+from pikaraoke.lib.processing_manager import ProcessingLog, ProcessingManager
+from pikaraoke.pipeline.context import PipelineCancelled
+from pikaraoke.pipeline.stages.audio import KARAOKE_FILE, VOCALS_FILE
+
+SONG = "/songs/Fukai Mori - Do As Infinity---abcdefghijk.mp4"
+OTHER = "/songs/Yoru ni Kakeru - YOASOBI---bcdefghijkl.mp4"
+KARAOKE = "/songs/Fukai Mori (Karaoke)---cdefghijklm.mp4"
+
+
+class _Stage:
+    """A stage that records the songs it ran for and does what it is told."""
+
+    def __init__(self, runs, name, effect=None):
+        self.runs = runs
+        self.name = name
+        self.effect = effect
+
+    def run(self, ctx):
+        self.runs.append((self.name, str(ctx.song_path), ctx.lyrics_choice))
+        if self.effect:
+            self.effect(ctx)
+
+
+class _Room:
+    def __init__(self, tmp_path, has_vocals=True, fail=None, available=True):
+        self.db = KaraokeDatabase(str(tmp_path / "pikaraoke.db"))
+        self.db.insert_songs(
+            [{"file_path": p, "youtube_id": None, "format": "mp4"} for p in (SONG, OTHER, KARAOKE)]
+        )
+        self.events = EventSystem()
+        self.processed = []
+        self.events.on("song_processed", self.processed.append)
+        self.playing = None
+        self.enabled = True
+        self.spawned = []
+        self.files = tmp_path / "files"
+        self.manager = ProcessingManager(
+            db=self.db,
+            events=self.events,
+            workers=_Workers(),
+            genius=lambda: None,
+            get_now_playing=lambda: self.playing,
+            get_duration=lambda path: 200,
+            display_name=lambda path: path.rsplit("/", 1)[-1],
+            notify=lambda: None,
+            is_enabled=lambda: self.enabled,
+            available=lambda: available,
+            files_dir=lambda song_id: str(self.files / str(song_id)),
+            spawn=lambda f, *args: self.spawned.append((f, args)),
+        )
+        self.runs = []
+
+        def separate(ctx):
+            if fail == "separate":
+                raise RuntimeError("out of memory")
+            if fail == "cancel":
+                raise PipelineCancelled()
+            ctx.artifacts["has_vocals"] = has_vocals
+            if has_vocals:
+                ctx.files_dir.mkdir(parents=True, exist_ok=True)
+                (ctx.files_dir / VOCALS_FILE).write_text("vocals")
+                (ctx.files_dir / KARAOKE_FILE).write_text("music")
+
+        def lyrics(ctx):
+            if fail == "lyrics":
+                raise ValueError("no words")
+            if fail == "cancel_lyrics":
+                raise PipelineCancelled()
+
+        self.manager._separate = _Stage(self.runs, "separate", separate)
+        self.manager._lyric_stages = [_Stage(self.runs, "lyrics", lyrics)]
+        self.manager._chart = _Stage(self.runs, "chart")
+
+    def work(self):
+        """Run the background work spawned so far."""
+        while self.spawned:
+            f, args = self.spawned.pop(0)
+            f(*args)
+
+
+class _Workers:
+    stem = whisper = None
+
+    def stop(self):
+        pass
+
+
+@pytest.fixture
+def room(tmp_path):
+    return _Room(tmp_path)
+
+
+def test_a_song_with_vocals_becomes_a_karaoke_track(room):
+    assert room.manager.request(SONG)
+    assert room.manager.status(SONG) == "queued"
+    room.work()
+
+    assert [r[0] for r in room.runs] == ["separate", "lyrics", "chart"]
+    assert room.manager.status(SONG) == "ready"
+    track, vocals = room.manager.karaoke_track(SONG)
+    assert track.endswith(KARAOKE_FILE) and vocals.endswith(VOCALS_FILE)
+    assert room.processed == [SONG]
+    assert room.manager.progress()["recent"][0]["status"] == "ready"
+
+
+def test_a_song_is_processed_once(room):
+    room.manager.request(SONG)
+    room.work()
+    assert room.manager.request(SONG)  # still ours: its chart is made here
+    room.work()
+
+    assert len([r for r in room.runs if r[0] == "separate"]) == 1
+
+
+def test_a_song_without_vocals_is_handed_back(tmp_path):
+    room = _Room(tmp_path, has_vocals=False)
+
+    room.manager.request(SONG)
+    room.work()
+
+    assert room.manager.status(SONG) == "instrumental"
+    assert [r[0] for r in room.runs] == ["separate"]
+    assert room.manager.karaoke_track(SONG) is None
+    # The note charts take it from here, from its original recording.
+    assert not room.manager.owns(SONG) and room.processed == [SONG]
+
+
+def test_a_karaoke_title_is_not_separated(room):
+    room.manager.request(KARAOKE)
+    room.work()
+
+    assert room.runs == [] and room.manager.status(KARAOKE) == "instrumental"
+
+
+def test_failed_lyrics_still_leave_a_track_and_a_chart(tmp_path):
+    room = _Room(tmp_path, fail="lyrics")
+
+    room.manager.request(SONG)
+    room.work()
+
+    assert room.manager.status(SONG) == "ready"
+    assert room.runs[-1][0] == "chart"
+    assert room.manager.progress()["recent"][0]["lyrics"] == "failed"
+
+
+def test_a_failed_separation_fails_the_song(tmp_path):
+    room = _Room(tmp_path, fail="separate")
+
+    room.manager.request(SONG)
+    room.work()
+
+    recent = room.manager.progress()["recent"][0]
+    assert recent["status"] == "failed" and recent["error"] == "out of memory"
+    assert not room.manager.owns(SONG)
+
+
+def test_a_cancelled_run_is_recorded(tmp_path):
+    room = _Room(tmp_path, fail="cancel")
+
+    room.manager.request(SONG)
+    room.work()
+
+    assert room.manager.status(SONG) == "cancelled"
+
+
+def test_a_run_cancelled_after_separating_still_plays_as_a_karaoke_track(tmp_path):
+    room = _Room(tmp_path, fail="cancel_lyrics")
+
+    room.manager.request(SONG)
+    room.work()
+
+    assert room.manager.status(SONG) == "ready" and room.manager.karaoke_track(SONG)
+    assert [r[0] for r in room.runs] == ["separate", "lyrics"]
+
+
+def test_a_waiting_song_can_be_taken_out(room):
+    room.manager.request(SONG)
+
+    assert room.manager.cancel(SONG)
+    room.work()
+
+    assert room.runs == [] and room.manager.status(SONG) == "cancelled"
+
+
+def test_the_playing_song_goes_first(room):
+    room.manager.request(SONG)
+    room.manager.request(OTHER)
+    room.playing = OTHER
+    room.work()
+
+    assert [r[1] for r in room.runs if r[0] == "separate"] == [OTHER, SONG]
+
+
+def test_a_song_is_processed_again_with_the_lyrics_picked(room):
+    room.manager.request(SONG)
+    room.work()
+
+    assert room.manager.reprocess(SONG, {"genius": 42})
+    room.work()
+
+    assert room.runs[-2] == ("lyrics", SONG, {"genius": 42})
+
+
+def test_nothing_is_processed_without_the_add_on_or_when_turned_off(tmp_path):
+    room = _Room(tmp_path, available=False)
+    assert not room.manager.request(SONG)
+
+    room = _Room(tmp_path)
+    room.enabled = False
+    assert not room.manager.request(SONG) and not room.manager.reprocess(SONG)
+    assert room.spawned == []
+
+
+def test_a_song_not_in_the_library_is_not_reprocessed(room):
+    assert not room.manager.reprocess("/songs/gone.mp4")
+
+
+def test_a_progress_bar_redraws_one_log_line():
+    log = ProcessingLog()
+
+    log.add("Loading model")
+    log.add("Separating  10%|#         | 1/10")
+    log.add("Separating  60%|######    | 6/10")
+    log.add("Done")
+
+    assert list(log.lines) == ["Loading model", "Separating  60%|######    | 6/10", "Done"]
+    assert log.percent == 60

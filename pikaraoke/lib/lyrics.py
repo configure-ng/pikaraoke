@@ -19,25 +19,19 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
-import requests
 from gevent import get_hub, spawn
 
 from pikaraoke.lib import japanese, pitch
 from pikaraoke.lib.events import EventSystem
 from pikaraoke.lib.karaoke_database import KaraokeDatabase
+from pikaraoke.lib.lrclib import parse_lrc, search_lrclib
 from pikaraoke.lib.metadata_parser import normalize_for_comparison
 from pikaraoke.lib.score_keeper import decode_audio
 from pikaraoke.lib.youtube_dl import download_audio, get_search_results
 
-LRCLIB_SEARCH_URL = "https://lrclib.net/api/search"
-# LRCLIB asks clients to name themselves; nothing about the user goes with it.
-_USER_AGENT = "PiKaraoke (https://github.com/configure-ng/pikaraoke)"
-_TIMEOUT_S = 15
-
-JAPANESE_MODES = ["off", "romaji", "kana"]
+JAPANESE_MODES = ["off", "on", "romaji", "kana"]
 OTHER_MODES = ["off", "on"]
 
-_LRC_TAG = re.compile(r"\[(\d+):(\d+(?:\.\d+)?)\]")
 # A lyrics entry for a karaoke or instrumental cut carries no words to sing.
 _NOT_THE_SONG = re.compile(
     r"inst|instrumental|karaoke|off\s*vocal|カラオケ|ニコカラ|オフボーカル", re.IGNORECASE
@@ -75,24 +69,6 @@ class Aligned:
     offset: float
 
 
-def parse_lrc(lrc: str) -> list[tuple[float, str]]:
-    """(start seconds, text) per line, in time order; an empty text is a break.
-
-    A line with several time tags repeats at each. Where a time has two lines
-    (a translation under the original), the first is kept.
-    """
-    lines: dict[float, str] = {}
-    for raw in lrc.splitlines():
-        tags = list(_LRC_TAG.finditer(raw))
-        if not tags:
-            continue
-        text = raw[tags[-1].end() :].strip()
-        for tag in tags:
-            start = round(int(tag.group(1)) * 60 + float(tag.group(2)), 2)
-            lines.setdefault(start, text)
-    return sorted(lines.items())
-
-
 def build_lyrics(lines: list[tuple[float, str]]) -> dict:
     """The stored form: each line with its romaji and kana when the song is Japanese."""
     is_japanese = any(japanese.is_japanese(text) for _, text in lines)
@@ -104,23 +80,6 @@ def build_lyrics(lines: list[tuple[float, str]]) -> dict:
             line["kana"] = japanese.to_kana(text) if text else ""
         out.append(line)
     return {"japanese": is_japanese, "lines": out}
-
-
-def search_lrclib(query: str) -> list[dict]:
-    """LRCLIB's matches for a query, with timed lyrics only."""
-    try:
-        response = requests.get(
-            LRCLIB_SEARCH_URL,
-            params={"q": query},
-            headers={"User-Agent": _USER_AGENT},
-            timeout=_TIMEOUT_S,
-        )
-        response.raise_for_status()
-        results = response.json()
-    except (requests.RequestException, ValueError) as e:
-        logging.warning(f"Lyrics: search for {query!r} failed: {e}")
-        return []
-    return [r for r in results if r.get("syncedLyrics") and not r.get("instrumental")]
 
 
 def pick_entry(results: list[dict], query: str, duration: float | None) -> dict | None:
@@ -300,7 +259,7 @@ def find_lyrics(
     )
 
 
-def _in_thread(f: Callable, *args):
+def in_thread(f: Callable, *args):
     """Run CPU-bound work off the gevent loop, so the server keeps answering."""
     return get_hub().threadpool.apply(f, args)
 
@@ -333,7 +292,7 @@ class LyricsManager:
         is_enabled: Callable[[], bool] = lambda: True,
         find: Callable[..., Found | None] = find_lyrics,
         spawn: Callable = spawn,
-        run: Callable = _in_thread,
+        run: Callable = in_thread,
         queue_position: Callable[[str], int | None] = lambda song: None,
     ) -> None:
         self._db = db

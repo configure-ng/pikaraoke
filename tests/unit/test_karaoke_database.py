@@ -109,7 +109,7 @@ class TestInit:
 
     def test_user_version(self, db):
         ver = db._conn.execute("PRAGMA user_version").fetchone()[0]
-        assert ver == 5
+        assert ver == 6
 
     def test_fresh_schema_has_the_new_v2_columns(self, db):
         assert _NEW_IN_V2 <= _song_columns(db._conn)
@@ -196,7 +196,7 @@ class TestSchemaV2Migration:
         db = KaraokeDatabase(legacy_db_path)
         ver = db._conn.execute("PRAGMA user_version").fetchone()[0]
         db.close()
-        assert ver == 5
+        assert ver == 6
 
     def test_existing_row_survives_with_nulls_in_the_new_columns(self, legacy_db_path):
         db = KaraokeDatabase(legacy_db_path)
@@ -360,6 +360,7 @@ class TestSchemaV4Migration:
             "original_url",
             "chart",
             "chart_status",
+            "processing_status",
         ):
             conn.execute(f"ALTER TABLE songs DROP COLUMN {column}")
         conn.execute("PRAGMA user_version = 3")
@@ -395,7 +396,7 @@ class TestSchemaV5Migration:
         db.set_lyrics("/songs/a.mp4", '{"lines": []}', 7.5)
         db.close()
         conn = sqlite3.connect(path)
-        for column in ("original_url", "chart", "chart_status"):
+        for column in ("original_url", "chart", "chart_status", "processing_status"):
             conn.execute(f"ALTER TABLE songs DROP COLUMN {column}")
         conn.execute("PRAGMA user_version = 4")
         conn.commit()
@@ -427,7 +428,7 @@ class TestCharts:
         )
         assert db.get_lyrics("/songs/a.mp4")["offset"] == 3.5
 
-    def test_songs_without_a_chart_are_listed_until_one_is_tried(self, db):
+    def test_songs_are_listed_until_processed_and_charted(self, db):
         db.insert_songs(
             [
                 {"file_path": p, "youtube_id": None, "format": "mp4"}
@@ -435,10 +436,14 @@ class TestCharts:
             ]
         )
         db.set_chart("/songs/a.mp4", None, "missing")
-        assert db.get_paths_without_chart() == ["/songs/b.mp4"]
+        assert db.get_paths_not_ready() == ["/songs/a.mp4", "/songs/b.mp4"]
+
+        db.set_processing_status("/songs/a.mp4", "instrumental")
+        assert db.get_paths_not_ready() == ["/songs/b.mp4"]
+        assert db.get_processing_status("/songs/a.mp4") == "instrumental"
 
         db.forget_chart("/songs/a.mp4")
-        assert db.get_paths_without_chart() == ["/songs/a.mp4", "/songs/b.mp4"]
+        assert db.get_paths_not_ready() == ["/songs/a.mp4", "/songs/b.mp4"]
 
     def test_an_unknown_song_has_no_row(self, db):
         assert db.get_chart("/songs/missing.mp4") is None
@@ -767,3 +772,27 @@ class TestGetPathsByYoutubeIds:
     def test_ignores_songs_without_a_youtube_id(self, db):
         db.insert_songs([{"file_path": "/songs/Local.zip", "youtube_id": None, "format": "zip"}])
         assert db.get_paths_by_youtube_ids(["aaaaaaaaaaa"]) == {}
+
+
+class TestSchemaV6Migration:
+    """Karaoke tracks: a v5 songs table gains the processing status by ALTER."""
+
+    @pytest.fixture
+    def v5_db_path(self, tmp_path):
+        path = str(tmp_path / "pikaraoke.db")
+        db = KaraokeDatabase(path)
+        db.insert_songs([{"file_path": "/songs/a.mp4", "youtube_id": None, "format": "mp4"}])
+        db.close()
+        conn = sqlite3.connect(path)
+        conn.execute("ALTER TABLE songs DROP COLUMN processing_status")
+        conn.execute("PRAGMA user_version = 5")
+        conn.commit()
+        conn.close()
+        return path
+
+    def test_an_existing_song_starts_unprocessed(self, v5_db_path):
+        db = KaraokeDatabase(v5_db_path)
+        assert db.get_processing_status("/songs/a.mp4") is None
+        db.set_processing_status("/songs/a.mp4", "ready")
+        assert db.get_processing_status("/songs/a.mp4") == "ready"
+        db.close()

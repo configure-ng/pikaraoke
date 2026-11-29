@@ -20,6 +20,7 @@ from pikaraoke.routes.metadata_api import metadata_bp
 from pikaraoke.routes.notes import notes_bp
 from pikaraoke.routes.now_playing import nowplaying_bp
 from pikaraoke.routes.preferences import preferences_bp
+from pikaraoke.routes.processing import processing_bp
 from pikaraoke.routes.queue import queue_bp
 from pikaraoke.routes.queue_api import queue_api_bp
 from pikaraoke.routes.search import search_bp
@@ -67,5 +68,6 @@ INTERNAL_BLUEPRINTS = [
     splash_bp,
     lyrics_bp,
     notes_bp,
+    processing_bp,
     batch_song_renamer_bp,
 ]

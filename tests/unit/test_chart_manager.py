@@ -14,7 +14,7 @@ SONG = "/songs/夜に駆ける - YOASOBI---abc.mp4"
 
 
 def _pitch_curve(path):
-    """What chart_maker writes: a second at C4, a breath, half a second at E4."""
+    """What the stem worker writes: a second at C4, a breath, half a second at E4."""
     midi = [60.0] * 100 + [None] * 30 + [64.0] * 50
     confidence = [0.9] * 100 + [0.0] * 30 + [0.9] * 50
     with open(path, "w") as f:
@@ -22,7 +22,9 @@ def _pitch_curve(path):
 
 
 class _Room:
-    def __init__(self, tmp_path, original=None, located=None, makes=True, available=True):
+    def __init__(
+        self, tmp_path, original=None, located=None, makes=True, available=True, deferred=()
+    ):
         self.db = KaraokeDatabase(str(tmp_path / "pikaraoke.db"))
         self.db.insert_songs([{"file_path": SONG, "youtube_id": "abc", "format": "mp4"}])
         if original:
@@ -43,8 +45,8 @@ class _Room:
             open(path, "w").close()
             return path
 
-        def make_pitch(audio, out, model_dir):
-            self.made.append(model_dir)
+        def make_pitch(audio, out):
+            self.made.append(audio.rsplit("/", 1)[-1])
             if makes:
                 _pitch_curve(out)
             return makes
@@ -52,7 +54,7 @@ class _Room:
         self.manager = ChartManager(
             db=self.db,
             events=self.events,
-            model_dir="/models",
+            make_pitch=make_pitch,
             get_now_playing=lambda: self.playing,
             get_query=lambda path, row: "夜に駆ける YOASOBI",
             get_duration=lambda path: 270,
@@ -61,8 +63,8 @@ class _Room:
             available=lambda: available,
             locate=locate,
             download=download,
-            make_pitch=make_pitch,
             spawn=lambda f, *args: f(*args),
+            defer=lambda song: song in deferred,
         )
 
     def _notify(self):
@@ -77,7 +79,7 @@ def room(tmp_path):
 def test_a_chart_is_made_from_the_original_the_lyrics_found(room):
     room.events.emit("lyrics_looked_up", SONG)
 
-    assert room.downloaded == ["https://y/original"] and room.made == ["/models"]
+    assert room.downloaded == ["https://y/original"] and room.made == ["original.webm"]
     assert room.located == []
     assert room.manager.status(SONG) == "found"
     assert room.manager.notes(SONG) == [[0.0, 1.0, 60], [1.3, 0.5, 64]]
@@ -159,11 +161,6 @@ def test_a_played_song_not_yet_looked_up_waits_for_the_lookup(room):
     assert room.made == []
 
 
-def test_the_whole_library_can_be_queued(room):
-    assert room.manager.request_all() == 0  # made at once with an inline spawn
-    assert room.manager.status(SONG) == "found"
-
-
 def test_the_add_on_check_is_cheap_and_cached(tmp_path):
     calls = []
     room = _Room(tmp_path)
@@ -230,3 +227,19 @@ def test_a_failed_chart_is_tried_once_more_a_run(tmp_path):
     room.manager.retry_failed(SONG)
 
     assert len(room.made) == 2
+
+
+def test_a_song_the_karaoke_pipeline_charts_is_left_to_it(tmp_path):
+    room = _Room(tmp_path, original="https://y/original", deferred={SONG})
+
+    room.events.emit("lyrics_looked_up", SONG)
+
+    assert room.downloaded == [] and room.manager.status(SONG) is None
+
+
+def test_a_song_the_pipeline_hands_back_is_charted(tmp_path):
+    room = _Room(tmp_path, original="https://y/original")
+
+    room.events.emit("song_processed", SONG)
+
+    assert room.manager.status(SONG) == "found"

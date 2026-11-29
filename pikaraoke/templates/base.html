@@ -768,6 +768,11 @@
             {# MSG: Menu link to the admin page listing singers, where they are merged and deleted. #}
             <span>{% trans %}Singers{% endtrans %}</span>
           </a>
+          <a id="processing" class="navbar-item" href="{{ url_for('processing.processing') }}">
+            <span class="icon"><i class="ph ph-waveform"></i></span>
+            {# MSG: Menu link to the admin page showing songs being made into karaoke tracks. #}
+            <span>{% trans %}Processing{% endtrans %}</span>
+          </a>
           {% endif %}
           <a id="settings" class="navbar-item" href="{{ url_for('settings.settings') }}">
             <span class="icon"><i class="ph ph-gear"></i></span>

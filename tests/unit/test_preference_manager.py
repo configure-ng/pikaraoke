@@ -298,6 +298,9 @@ def test_preference_manager_defaults_exist():
         "suggestion_name_order",
         "make_charts",
         "note_guide",
+        "make_karaoke",
+        "guide_vocals",
+        "genius_token",
     }
 
     assert set(PreferenceManager.DEFAULTS.keys()) == expected_keys

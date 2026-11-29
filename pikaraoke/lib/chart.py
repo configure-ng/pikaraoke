@@ -1,12 +1,13 @@
 """Note charts: the melody of a song as notes to sing, and how well a singer hits them.
 
-A chart is what karaoke machines draw as bars to sing along to. Karaoke
-videos carry none, so one is made from the original recording (see
-chart_maker.py): its vocals are separated out and pitch-tracked, and the
-pitch curve is cut into notes here. Charts are kept in the original
-recording's time and shifted onto the video by the same offset as the lyrics.
+A chart is what karaoke machines draw as bars to sing along to. Videos carry
+none, so one is made from a song's vocals: separated out of the song itself
+(processing_manager.py) or, for a karaoke track, out of its original
+recording (chart_manager.py), then pitch-tracked by the stem worker, and the
+pitch curve is cut into notes here. Charts are drawn shifted by the same
+offset as the lyrics.
 
-Everything here is plain numpy, so it runs without the chart add-on.
+Everything here is plain numpy, so it runs without the AI add-on.
 """
 
 import json

@@ -155,6 +155,8 @@ let lyricsOffset = 0;
 const LYRICS_LEAD_S = 0.3;
 // In a break, the coming line shows once it is this close.
 const LYRICS_PREVIEW_S = 4;
+// A line timed to its end (lyrics timed word by word) stays up this long after.
+const LYRICS_LINGER_S = 1;
 const LYRICS_FIELDS = { on: "text", romaji: "romaji", kana: "kana" };
 
 // The line to sing at `time` and the one after it, each "" when there is none.
@@ -163,7 +165,8 @@ const lyricsView = (lines, time, offset, field) => {
   while (i + 1 < lines.length && lines[i + 1].t + offset <= time + LYRICS_LEAD_S) i += 1;
   const text = (k) => (k >= 0 && k < lines.length ? lines[k][field] || "" : "");
   const current = text(i);
-  if (current) return { current, next: text(i + 1), index: i };
+  const over = i >= 0 && lines[i].end != null && time > lines[i].end + offset + LYRICS_LINGER_S;
+  if (current && !over) return { current, next: text(i + 1), index: i };
   // Before the first line or in a break: only the coming line, once it is near.
   const coming = lines[i + 1];
   const near = coming && coming.t + offset - time <= LYRICS_PREVIEW_S;
@@ -197,12 +200,30 @@ const updateLyrics = (np) => {
   renderLyrics();
 };
 
-// Colour the current line in as it is sung, when a note chart says how far along it is.
+// How far through its words a line is at `time` (0-1), by their letters: each
+// word is [start, end, word], coloured in as it is sung.
+const wordProgress = (words, offset, time) => {
+  const total = words.reduce((sum, w) => sum + w[2].length, 0);
+  if (!total) return null;
+  let sung = 0;
+  for (const [start, end, word] of words) {
+    if (time >= end + offset) sung += word.length;
+    else if (time > start + offset) sung += (word.length * (time - start - offset)) / (end - start);
+    else break;
+  }
+  return Math.min(1, sung / total);
+};
+
+// Colour the current line in as it is sung: by its words' timings, or else
+// when a note chart says how far along it is.
 const wipeLine = (view, time) => {
   const line = document.getElementById("lyrics-current");
   if (!line) return;
   let progress = null;
-  if (view.index >= 0 && typeof NoteGuide !== "undefined") {
+  const words = view.index >= 0 ? lyrics.lines[view.index].words : null;
+  if (words && words.length) {
+    progress = wordProgress(words, lyricsOffset, time);
+  } else if (view.index >= 0 && typeof NoteGuide !== "undefined") {
     const lines = lyrics.lines;
     const start = lines[view.index].t + lyricsOffset;
     const following = lines[view.index + 1];
@@ -965,7 +986,7 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     isMediaPlaying, formatTime, parsePreferenceValue,
     handleNowPlayingUpdate, endSong, flashNotification,
-    lyricsView, renderLyrics,
+    lyricsView, wordProgress, renderLyrics,
     applyPreferenceUpdate, applyPreferencesReset,
     applyUIScale, effectiveUIScale,
     shouldBackgroundMediaPlay, getNextBgMusicSong,

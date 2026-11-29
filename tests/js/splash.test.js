@@ -793,6 +793,21 @@ describe("generated lyrics", () => {
     });
   });
 
+  it("takes a line timed to its end down once it is sung", () => {
+    const timed = [{ ...LINES[0], end: 12 }, ...LINES.slice(1)];
+    expect(splash.lyricsView(timed, 12.5, 0, "text").current).toBe("沈むように");
+    expect(splash.lyricsView(timed, 13.5, 0, "text")).toMatchObject({ current: "", next: "二人だけの" });
+  });
+
+  it("colours a line in by its words' timings", () => {
+    const words = [[10, 11, "沈む"], [11, 13, "ように"]];
+    expect(splash.wordProgress(words, 0, 9)).toBe(0);
+    expect(splash.wordProgress(words, 0, 10.5)).toBeCloseTo(0.2);
+    expect(splash.wordProgress(words, 0, 12)).toBeCloseTo(0.7);
+    expect(splash.wordProgress(words, 0, 14)).toBe(1);
+    expect(splash.wordProgress(words, 2, 13)).toBe(0.4);
+  });
+
   it("shifts every line by the offset", () => {
     expect(splash.lyricsView(LINES, 11, 2, "romaji").current).toBe("");
     expect(splash.lyricsView(LINES, 12, 2, "romaji").current).toBe("Shizumu you ni");

@@ -358,10 +358,27 @@ class TestDBCoordination:
         song = tmp_path / "Test---abc.mp4"
         song.write_text("fake")
         mock_db = MagicMock()
+        mock_db.get_song_identity.return_value = (None, None)
         sm = SongManager(str(tmp_path), db=mock_db, events=EventSystem())
         sm.songs.add_if_valid(_native(song))
         sm.delete(_native(song))
         mock_db.delete_by_path.assert_called_once_with(_native(song))
+
+    def test_delete_removes_what_was_made_from_the_song(self, tmp_path, monkeypatch):
+        song = tmp_path / "Test---abc.mp4"
+        song.write_text("fake")
+        made = tmp_path / "made" / "7"
+        made.mkdir(parents=True)
+        (made / "karaoke.m4a").write_text("track")
+        monkeypatch.setattr(
+            "pikaraoke.lib.song_manager.get_song_files_directory", lambda i: str(made)
+        )
+        mock_db = MagicMock()
+        mock_db.get_song_identity.return_value = (7, "abc")
+        sm = SongManager(str(tmp_path), db=mock_db, events=EventSystem())
+        sm.songs.add_if_valid(_native(song))
+        sm.delete(_native(song))
+        assert not made.exists()
 
     def test_rename_calls_db_update_path(self, tmp_path):
         song = tmp_path / "Old---abc.mp4"

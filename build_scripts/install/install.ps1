@@ -3,9 +3,9 @@ Param(
     [switch]$NoConfirm = $false,
     [switch]$Local = $false,
     [switch]$NoShortcuts = $false,
-    # The note chart add-on: -Charts installs it, -NoCharts skips the question.
-    [switch]$Charts = $false,
-    [switch]$NoCharts = $false,
+    # The AI add-on: -AI installs it, -NoAI skips the question.
+    [switch]$AI = $false,
+    [switch]$NoAI = $false,
     [string]$ExePathOutFile = ""
 )
 
@@ -58,26 +58,28 @@ if (!$NoConfirm) {
     }
 }
 
-# The note chart add-on: the PyTorch models that turn each song's original
-# recording into notes to sing along to. Large, so it is asked for; an upgrade
-# of an install that has it keeps it.
-$withCharts = $Charts
-if (!$Charts -and !$NoCharts) {
-    $hasCharts = $false
+# The AI add-on: the PyTorch models that take the singer out of songs, time
+# their lyrics and turn their melody into notes to sing along to. Large, so it
+# is asked for; an upgrade of an install that has it (or the note chart add-on
+# it grew from) keeps it.
+$withAI = $AI
+if (!$AI -and !$NoAI) {
+    $hasAI = $false
     try {
         $toolPython = Join-Path (uv tool dir 2>$null | Out-String).Trim() "pikaraoke\Scripts\python.exe"
         if (Test-Path $toolPython) {
             & $toolPython -c "import torch" 2>$null
-            $hasCharts = ($LASTEXITCODE -eq 0)
+            $hasAI = ($LASTEXITCODE -eq 0)
         }
     } catch { }
-    if ($hasCharts) {
-        $withCharts = $true
+    if ($hasAI) {
+        $withAI = $true
     } elseif (!$NoConfirm) {
-        Write-Host "The note chart add-on draws each song's melody as notes to sing along to."
+        Write-Host "The AI add-on makes karaoke tracks of ordinary songs (the singer taken out, the"
+        Write-Host "lyrics timed word by word) and draws each song's melody as notes to sing along to."
         Write-Host "It downloads 3-6 GB (PyTorch and its models) and works best with an NVIDIA graphics card."
-        $answer = Read-Host "Do you want to install the note chart add-on? (y/n)"
-        $withCharts = $answer -match "^[Yy]$"
+        $answer = Read-Host "Do you want to install the AI add-on? (y/n)"
+        $withAI = $answer -match "^[Yy]$"
     }
 }
 
@@ -133,9 +135,9 @@ $uvPackages = uv tool list | Out-String
 $wasInstalled = $uvPackages -match "pikaraoke"
 $source = if ($Local) { "." } else { $PackageSource }
 $extraArgs = @()
-if ($withCharts) {
-    Write-Host "Including the note chart add-on..." -ForegroundColor Yellow
-    $source = if ($Local) { ".[charts]" } else { $PackageSource -replace "^pikaraoke @", "pikaraoke[charts] @" }
+if ($withAI) {
+    Write-Host "Including the AI add-on..." -ForegroundColor Yellow
+    $source = if ($Local) { ".[ai]" } else { $PackageSource -replace "^pikaraoke @", "pikaraoke[ai] @" }
     # "auto" picks the CUDA build of PyTorch for an NVIDIA card, else the CPU one.
     # The vocal separator pins an old beartype that fails on new Pythons.
     $overrides = Join-Path $env:TEMP "pikaraoke-overrides.txt"

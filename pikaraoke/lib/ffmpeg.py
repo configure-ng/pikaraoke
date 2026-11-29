@@ -6,6 +6,7 @@ import logging
 import platform
 import subprocess
 import time
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import ffmpeg
@@ -37,6 +38,16 @@ def get_media_duration(file_path: str) -> float | None:
     return duration
 
 
+@dataclass
+class AudioTracks:
+    """A song's audio made into a karaoke track: the music without the lead
+    vocals, and the vocals, mixed back in this loud (0-1) as a guide."""
+
+    karaoke: str
+    vocals: str
+    vocals_volume: float = 0.0
+
+
 def build_ffmpeg_cmd(
     fr: FileResolver,
     semitones: int = 0,
@@ -45,6 +56,7 @@ def build_ffmpeg_cmd(
     buffer_fully_before_playback: bool = False,
     avsync: float = 0,
     cdg_pixel_scaling: bool = False,
+    tracks: AudioTracks | None = None,
 ) -> Any:
     """Build an ffmpeg command for transcoding media.
 
@@ -58,6 +70,7 @@ def build_ffmpeg_cmd(
         force_mp4_encoding: If True, force mp4 encoding.
         avsync: Audio/video sync adjustment in seconds.
         cdg_pixel_scaling: Enable pixel scaling for CDG rendering.
+        tracks: The karaoke track to play in place of the file's own audio.
 
     Returns:
         ffmpeg stream object ready to execute with run_async().
@@ -91,7 +104,9 @@ def build_ffmpeg_cmd(
 
     # Copy audio if no processing needed, otherwise re-encode with AAC
     # CDG always re-encodes audio for compatibility
-    acodec = "aac" if is_cdg or is_transposed or normalize_audio or avsync != 0 else "copy"
+    acodec = (
+        "aac" if is_cdg or is_transposed or normalize_audio or avsync != 0 or tracks else "copy"
+    )
 
     # For container formats with VFR or timestamp issues, use genpts
     if fr.file_extension in [".webm", ".avi", ".mov", ".mkv"]:
@@ -99,6 +114,11 @@ def build_ffmpeg_cmd(
     else:
         input = ffmpeg.input(fr.file_path)
     audio = input.audio
+    if tracks is not None:
+        audio = ffmpeg.input(tracks.karaoke).audio
+        if tracks.vocals_volume > 0:
+            vocals = ffmpeg.input(tracks.vocals).audio.filter("volume", tracks.vocals_volume)
+            audio = ffmpeg.filter([audio, vocals], "amix", inputs=2, normalize=0)
 
     # Audio sync adjustment: delay or trim
     if avsync > 0:

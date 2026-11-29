@@ -1,0 +1,319 @@
+{% extends 'base.html' %}
+
+{% block scripts %}
+<script>
+	var statusUrl = "{{ url_for('processing.status') }}";
+	var cancelUrl = "{{ url_for('processing.cancel') }}";
+	var reprocessUrl = "{{ url_for('processing.reprocess') }}";
+	var geniusUrl = "{{ url_for('processing.genius_search') }}";
+
+	var processingText = {
+		// {# MSG: Processing step: the song's audio is read out of the video. #}
+		extract: {{ _('Reading the audio') | tojson }},
+		// {# MSG: Processing step: the singer's voice is separated from the music. #}
+		separate: {{ _('Separating the vocals') | tojson }},
+		// {# MSG: Processing step: the song's lyrics are looked up. #}
+		lyrics: {{ _('Finding the lyrics') | tojson }},
+		// {# MSG: Processing step: the lyrics are lined up with the singing, word by word. #}
+		align: {{ _('Timing the lyrics') | tojson }},
+		// {# MSG: Processing step: what is sung is written down by speech recognition. #}
+		transcribe: {{ _('Listening to the vocals') | tojson }},
+		// {# MSG: Processing step: echo is taken out of the vocals so they are heard better. #}
+		dereverb: {{ _('Taking the echo out') | tojson }},
+		// {# MSG: Processing step: doubtful stretches of the lyrics are timed again. #}
+		realign: {{ _('Re-timing doubtful lines') | tojson }},
+		// {# MSG: Processing step: the note chart is made from the vocals. #}
+		chart: {{ _('Making the note chart') | tojson }},
+		// {# MSG: Processing step: the karaoke track is saved. #}
+		save: {{ _('Saving the karaoke track') | tojson }},
+		// {# MSG: Processing step shown before the first step starts. #}
+		starting: {{ _('Starting') | tojson }},
+		// {# MSG: Status of a song made into a karaoke track. #}
+		ready: {{ _('Karaoke track') | tojson }},
+		// {# MSG: Status of a song that had no lead vocals to take out. #}
+		instrumental: {{ _('Already karaoke') | tojson }},
+		// {# MSG: Status of a song that could not be made into a karaoke track. #}
+		failed: {{ _('Failed') | tojson }},
+		// {# MSG: Status of a song whose processing was stopped. #}
+		cancelled: {{ _('Cancelled') | tojson }},
+		// {# MSG: Status of a song waiting to be processed. #}
+		queued: {{ _('Waiting') | tojson }},
+		// {# MSG: Status of the song being processed now. #}
+		processing: {{ _('Processing') | tojson }},
+		// {# MSG: Status of a song not yet processed. #}
+		none: {{ _('Not processed') | tojson }},
+		// {# MSG: Shown when the lyrics of a processed song could not be timed. #}
+		lyricsFailed: {{ _('lyrics failed') | tojson }},
+		// {# MSG: Shown when the note chart of a processed song could not be made. #}
+		chartFailed: {{ _('chart failed') | tojson }},
+		// {# MSG: Shown on the processing page when nothing has been processed yet. #}
+		noRecent: {{ _('Nothing processed yet.') | tojson }},
+		// {# MSG: Shown when no song is waiting to be processed. #}
+		noQueue: {{ _('No songs waiting.') | tojson }},
+		// {# MSG: Shown when a Genius search found nothing. #}
+		noHits: {{ _('No songs found on Genius.') | tojson }},
+		// {# MSG: Notification after a song is queued to be processed again. #}
+		requeued: {{ _('Queued to process again') | tojson }},
+		// {# MSG: Notification when a song could not be queued to be processed again. #}
+		notRequeued: {{ _('Could not process it again') | tojson }}
+	};
+
+	// The song being redone in the lyrics dialog.
+	var redoSong = null;
+
+	function statusTag(status) {
+		var colour = { ready: "is-success", instrumental: "is-info", failed: "is-danger", cancelled: "is-warning" };
+		return $("<span class='tag is-rounded'>")
+			.addClass(colour[status] || "is-light")
+			.text(processingText[status || "none"] || status);
+	}
+
+	function redoButton(song) {
+		// {# MSG: Button which processes a song again, with lyrics picked by the host. #}
+		return $("<button class='button is-small'>")
+			.attr("title", {{ _('Redo') | tojson }})
+			.append("<span class='icon'><i class='ph ph-arrow-counter-clockwise'></i></span>")
+			.on("click", function () { openRedo(song); });
+	}
+
+	function cancelButton(song) {
+		// {# MSG: Button which stops processing a song, or takes it out of the waiting list. #}
+		return $("<button class='button is-small is-danger is-outlined'>")
+			.attr("title", {{ _('Cancel') | tojson }})
+			.append("<span class='icon'><i class='ph ph-x'></i></span>")
+			.on("click", function () {
+				$.ajax({ url: cancelUrl, method: "POST", contentType: "application/json", data: JSON.stringify({ song: song }) })
+					.done(loadStatus);
+			});
+	}
+
+	function songRow(title, tags, buttons) {
+		var $row = $("<div class='is-flex is-align-items-center is-gap-2 py-2'>");
+		$row.append($("<span class='is-flex-grow-1'>").text(title));
+		tags.forEach(function (t) { $row.append(t); });
+		buttons.forEach(function (b) { $row.append(b); });
+		return $row;
+	}
+
+	function renderActive(active) {
+		$("#active-box").toggleClass("is-hidden", !active);
+		if (!active) return;
+		$("#active-title").text(active.title);
+		$("#active-phase").text(processingText[active.phase || "starting"] || active.phase);
+		var minutes = Math.floor(active.seconds / 60);
+		$("#active-time").text(minutes + ":" + String(active.seconds % 60).padStart(2, "0"));
+		var $bar = $("#active-progress");
+		if (active.percent === null) $bar.removeAttr("value");
+		else $bar.attr("value", active.percent);
+		$("#active-cancel").off("click").on("click", function () {
+			$.ajax({ url: cancelUrl, method: "POST", contentType: "application/json", data: JSON.stringify({ song: active.song }) })
+				.done(loadStatus);
+		});
+	}
+
+	function renderStatus(s) {
+		$("#unavailable").toggleClass("is-hidden", s.available);
+		$("#disabled").toggleClass("is-hidden", !s.available || s.enabled);
+		renderActive(s.active);
+
+		var $playing = $("#playing").empty();
+		$("#playing-box").toggleClass("is-hidden", !s.playing);
+		if (s.playing) {
+			$playing.append(songRow(s.playing.title, [statusTag(s.playing.status)],
+				s.playing.status === "processing" || s.playing.status === "queued" ? [] : [redoButton(s.playing.song)]));
+		}
+
+		var $queued = $("#queued").empty();
+		if (!s.queued.length) $queued.append($("<p class='has-text-grey'>").text(processingText.noQueue));
+		s.queued.forEach(function (q) { $queued.append(songRow(q.title, [], [cancelButton(q.song)])); });
+
+		var $recent = $("#recent").empty();
+		if (!s.recent.length) $recent.append($("<p class='has-text-grey'>").text(processingText.noRecent));
+		s.recent.forEach(function (r) {
+			var tags = [statusTag(r.status)];
+			if (r.lyrics === "failed") tags.push($("<span class='tag is-rounded is-warning is-light'>").text(processingText.lyricsFailed));
+			if (r.chart === "failed") tags.push($("<span class='tag is-rounded is-warning is-light'>").text(processingText.chartFailed));
+			var $row = songRow(r.title, tags, [redoButton(r.song)]);
+			if (r.error) $row.attr("title", r.error);
+			$recent.append($row);
+		});
+
+		var $log = $("#processing-log");
+		var atBottom = $log[0].scrollHeight - $log.scrollTop() - $log.outerHeight() < 20;
+		$log.text(s.log.join("\n"));
+		if (atBottom) $log.scrollTop($log[0].scrollHeight);
+
+		$("#genius-search").toggleClass("is-hidden", !s.genius);
+	}
+
+	function loadStatus() {
+		$.get(statusUrl).done(renderStatus);
+	}
+
+	function openRedo(song) {
+		redoSong = song;
+		$("#redo-source").val("");
+		$("#genius-hits").empty();
+		$("#genius-query").val("");
+		$("#redo-modal").addClass("is-active");
+	}
+
+	function closeRedo() {
+		$("#redo-modal").removeClass("is-active");
+		redoSong = null;
+	}
+
+	function redo(choice) {
+		$.ajax({
+			url: reprocessUrl, method: "POST", contentType: "application/json",
+			data: JSON.stringify($.extend({ song: redoSong }, choice))
+		}).done(function (r) {
+			showNotification(r.success ? processingText.requeued : processingText.notRequeued, r.success ? "is-success" : "is-danger");
+			closeRedo();
+			loadStatus();
+		});
+	}
+
+	function searchGenius() {
+		var query = $("#genius-query").val().trim();
+		if (!query) return;
+		$.get(geniusUrl, { q: query }).done(function (hits) {
+			var $hits = $("#genius-hits").empty();
+			if (!hits.length) $hits.append($("<p class='has-text-grey'>").text(processingText.noHits));
+			hits.forEach(function (h) {
+				$hits.append($("<a class='panel-block'>").text(h.title + " - " + h.artist)
+					.on("click", function () { redo({ genius: h.id }); }));
+			});
+		});
+	}
+
+	$(function () {
+		loadStatus();
+		window.onPageSocket("processing_update", loadStatus);
+		// The elapsed time and the playing song move without an update; the
+		// chain stops once another page has replaced this one.
+		(function poll() {
+			setTimeout(function () {
+				if (!$("#processing-log").length) return;
+				loadStatus();
+				poll();
+			}, 5000);
+		})();
+		$("#redo-modal .delete, #redo-modal .modal-background, #redo-cancel").on("click", closeRedo);
+		$("#redo-go").on("click", function () {
+			var source = $("#redo-source").val();
+			redo(source ? { source: source } : {});
+		});
+		$("#genius-go").on("click", searchGenius);
+		$("#genius-query").on("keydown", function (e) { if (e.key === "Enter") searchGenius(); });
+	});
+</script>
+{% endblock %}
+
+{% block header %}
+<style>
+	/* The log scrolls within its box; Bulma has no height-capped scroller. */
+	#processing-log {
+		max-height: 20rem;
+		overflow-y: auto;
+		white-space: pre-wrap;
+	}
+</style>
+{% endblock %}
+
+{% block content %}
+
+<div id="unavailable" class="notification is-warning is-light is-hidden">
+	{# MSG: Shown on the processing page when the AI add-on is not installed. #}
+	{% trans %}Making karaoke tracks needs the AI add-on: install PiKaraoke with pip install "pikaraoke[ai]".{% endtrans %}
+</div>
+<div id="disabled" class="notification is-light is-hidden">
+	{# MSG: Shown on the processing page when making karaoke tracks is turned off in settings. #}
+	{% trans %}Making karaoke tracks is turned off in Settings.{% endtrans %}
+</div>
+
+<div id="active-box" class="box is-hidden">
+	<div class="is-flex is-align-items-center is-gap-2 mb-2">
+		<strong id="active-title" class="is-flex-grow-1"></strong>
+		<span id="active-time" class="has-text-grey"></span>
+		{# MSG: Button which stops processing the song being processed. #}
+		<button id="active-cancel" class="button is-small is-danger is-outlined" title="{% trans %}Cancel{% endtrans %}">
+			<span class="icon"><i class="ph ph-x"></i></span>
+		</button>
+	</div>
+	<p id="active-phase" class="is-size-7 mb-2"></p>
+	<progress id="active-progress" class="progress is-small is-primary" max="100"></progress>
+</div>
+
+<div id="playing-box" class="box is-hidden">
+	{# MSG: Heading on the processing page for the song playing now. #}
+	<h2 class="title is-6 mb-2">{% trans %}Playing now{% endtrans %}</h2>
+	<div id="playing"></div>
+</div>
+
+<div class="box">
+	{# MSG: Heading on the processing page for songs waiting to be processed. #}
+	<h2 class="title is-6 mb-2">{% trans %}Waiting{% endtrans %}</h2>
+	<div id="queued"></div>
+</div>
+
+<div class="box">
+	{# MSG: Heading on the processing page for songs processed lately. #}
+	<h2 class="title is-6 mb-2">{% trans %}Done lately{% endtrans %}</h2>
+	<div id="recent"></div>
+</div>
+
+<div class="box">
+	{# MSG: Heading on the processing page for the AI add-on's log output. #}
+	<h2 class="title is-6 mb-2">{% trans %}Log{% endtrans %}</h2>
+	<pre id="processing-log" class="is-size-7 p-2"></pre>
+</div>
+
+<div id="redo-modal" class="modal">
+	<div class="modal-background"></div>
+	<div class="modal-card">
+		<header class="modal-card-head">
+			{# MSG: Title of the dialog which processes a song again with lyrics picked by the host. #}
+			<p class="modal-card-title">{% trans %}Process again{% endtrans %}</p>
+			<button class="delete" aria-label="close"></button>
+		</header>
+		<section class="modal-card-body">
+			<div class="field">
+				{# MSG: Label of the choice of where a song's lyrics come from when it is processed again. #}
+				<label class="label" for="redo-source">{% trans %}Lyrics from{% endtrans %}</label>
+				<div class="select is-fullwidth">
+					<select id="redo-source">
+						{# MSG: Lyrics source: picked by themselves, as when the song was first processed. #}
+						<option value="">{% trans %}The best found{% endtrans %}</option>
+						{# MSG: Lyrics source: the video's subtitles on YouTube. #}
+						<option value="captions">{% trans %}YouTube captions{% endtrans %}</option>
+						{# MSG: Lyrics source: the LRCLIB lyrics database. #}
+						<option value="lrclib">LRCLIB</option>
+						{# MSG: Lyrics source: written down from the vocals by speech recognition. #}
+						<option value="transcribe">{% trans %}Heard from the vocals{% endtrans %}</option>
+					</select>
+				</div>
+			</div>
+			<div id="genius-search" class="is-hidden">
+				{# MSG: Label of the Genius lyrics search in the process again dialog. #}
+				<label class="label" for="genius-query">{% trans %}Or lyrics from Genius{% endtrans %}</label>
+				<div class="field has-addons">
+					<div class="control is-expanded">
+						<input id="genius-query" class="input" type="text" />
+					</div>
+					<div class="control">
+						<button id="genius-go" class="button"><span class="icon"><i class="ph ph-magnifying-glass"></i></span></button>
+					</div>
+				</div>
+				<div id="genius-hits" class="panel"></div>
+			</div>
+		</section>
+		<footer class="modal-card-foot is-justify-content-flex-end is-gap-2">
+			{# MSG: Button which closes the process again dialog without doing anything. #}
+			<button id="redo-cancel" class="button">{% trans %}Close{% endtrans %}</button>
+			{# MSG: Button which processes the song again with the lyrics source picked. #}
+			<button id="redo-go" class="button is-primary">{% trans %}Process again{% endtrans %}</button>
+		</footer>
+	</div>
+</div>
+{% endblock %}

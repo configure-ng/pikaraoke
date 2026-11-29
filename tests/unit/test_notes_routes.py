@@ -54,8 +54,18 @@ def test_refuses_a_guide_state_that_is_not_on_or_off(k, guest):
 
 
 def test_retries_the_playing_songs_chart(k, guest):
+    k.processing_manager.owns.return_value = False
+
     assert guest.post("/api/notes/retry").get_json() == {"success": True}
     k.chart_manager.retry.assert_called_once_with(PLAYING)
+
+
+def test_a_karaoke_tracks_chart_is_retried_by_processing_it_again(k, guest):
+    k.processing_manager.owns.return_value = True
+
+    assert guest.post("/api/notes/retry").get_json() == {"success": True}
+    k.processing_manager.reprocess.assert_called_once_with(PLAYING)
+    k.chart_manager.retry.assert_not_called()
 
 
 def test_making_the_whole_library_is_for_the_host(k, host):

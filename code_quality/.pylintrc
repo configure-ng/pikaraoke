@@ -61,9 +61,9 @@ ignore-patterns=^\.#
 # (useful for modules/projects where namespaces are manipulated during runtime
 # and thus existing member attributes cannot be deduced by static analysis). It
 # supports qualified module names, as well as Unix pattern matching.
-# The note chart add-on's libraries (see chart_maker.py) are optional, so not
+# The AI add-on's libraries (see pikaraoke/pipeline/workers) are optional, so not
 # installed in the environment lint runs in.
-ignored-modules=torch,torchcrepe,audio_separator,audio_separator.separator
+ignored-modules=torch,torchcrepe,audio_separator,audio_separator.separator,stable_whisper,whisper
 
 # Python code to execute, usually for sys.path manipulation such as
 # pygtk.require().

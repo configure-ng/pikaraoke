@@ -13,13 +13,13 @@ PACKAGE_SOURCE="pikaraoke @ https://github.com/configure-ng/pikaraoke/archive/re
 # Handle flags
 CONFIRM="y"
 LOCAL="n"
-CHARTS="ask"
+AI="ask"
 while [[ "$#" -gt 0 ]]; do
     case $1 in
         -y|--yes) CONFIRM="n" ;;
         -l|--local) LOCAL="y" ;; # this installs pikaraoke from local source
-        --charts) CHARTS="y" ;; # also install the note chart add-on
-        --no-charts) CHARTS="n" ;;
+        --ai) AI="y" ;; # also install the AI add-on (karaoke tracks, note charts)
+        --no-ai) AI="n" ;;
         *) echo "Unknown parameter passed: $1"; exit 1 ;;
     esac
     shift
@@ -86,25 +86,27 @@ if [ "$CONFIRM" == "y" ]; then
     fi
 fi
 
-# The note chart add-on: the PyTorch models that turn each song's original
-# recording into notes to sing along to. Large, so it is asked for; an upgrade
-# of an install that has it keeps it.
-HAS_CHARTS=0
+# The AI add-on: the PyTorch models that take the singer out of songs, time
+# their lyrics and turn their melody into notes to sing along to. Large, so it
+# is asked for; an upgrade of an install that has it (or the note chart add-on
+# it grew from) keeps it.
+HAS_AI=0
 if command -v uv &> /dev/null && [ -x "$(uv tool dir 2>/dev/null)/pikaraoke/bin/python" ] \
     && "$(uv tool dir)/pikaraoke/bin/python" -c "import torch" &> /dev/null; then
-    HAS_CHARTS=1
+    HAS_AI=1
 fi
-if [ "$CHARTS" == "ask" ]; then
-    if [ $HAS_CHARTS -eq 1 ]; then
-        CHARTS="y"
+if [ "$AI" == "ask" ]; then
+    if [ $HAS_AI -eq 1 ]; then
+        AI="y"
     elif [ "$CONFIRM" == "y" ]; then
-        echo "The note chart add-on draws each song's melody as notes to sing along to."
+        echo "The AI add-on makes karaoke tracks of ordinary songs (the singer taken out, the"
+        echo "lyrics timed word by word) and draws each song's melody as notes to sing along to."
         echo "It downloads 3-15 GB (PyTorch and its models) and works best with an NVIDIA or AMD graphics card."
-        read -p "Do you want to install the note chart add-on? (y/n) " -r < /dev/tty
-        if [[ $REPLY =~ ^[Yy]$ ]]; then CHARTS="y"; else CHARTS="n"; fi
+        read -p "Do you want to install the AI add-on? (y/n) " -r < /dev/tty
+        if [[ $REPLY =~ ^[Yy]$ ]]; then AI="y"; else AI="n"; fi
         echo
     else
-        CHARTS="n"
+        AI="n"
     fi
 fi
 
@@ -208,9 +210,9 @@ echo "Installing pikaraoke via uv..."
 
 if [ "$LOCAL" == "y" ]; then SOURCE="."; else SOURCE="$PACKAGE_SOURCE"; fi
 EXTRA_ARGS=()
-if [ "$CHARTS" == "y" ]; then
-    echo "Including the note chart add-on..."
-    if [ "$LOCAL" == "y" ]; then SOURCE=".[charts]"; else SOURCE="${PACKAGE_SOURCE/pikaraoke @/pikaraoke[charts] @}"; fi
+if [ "$AI" == "y" ]; then
+    echo "Including the AI add-on..."
+    if [ "$LOCAL" == "y" ]; then SOURCE=".[ai]"; else SOURCE="${PACKAGE_SOURCE/pikaraoke @/pikaraoke[ai] @}"; fi
     # PyTorch is built separately for each kind of graphics card.
     TORCH_BACKEND="auto"
     if [ "$OS_TYPE" == "Linux" ]; then

@@ -1,18 +1,19 @@
-"""Makes each song's note chart once, in the background, with the chart add-on.
+"""Makes each song's note chart once, in the background, with the AI add-on.
 
-A chart is made from the song's original recording, the one its lyrics were
+A song with its own lead vocals gets its chart from the karaoke pipeline
+(processing_manager.py), made from those vocals. A karaoke track has none,
+so its chart is made from its original recording: the one its lyrics were
 lined up against, or failing that one found on YouTube by name and checked
-against the video. The heavy work (separating the vocals, tracking their
-pitch) runs in a child process, chart_maker.py, one song at a time.
+against the video. The heavy work (separating that recording's vocals,
+tracking their pitch) runs on the stem worker the pipeline shares.
 """
 
 import json
 import logging
 import os
-import subprocess
-import sys
 import tempfile
 from collections.abc import Callable
+from pathlib import Path
 
 import numpy as np
 from gevent import sleep, spawn
@@ -23,44 +24,34 @@ from pikaraoke.lib.karaoke_database import KaraokeDatabase
 from pikaraoke.lib.lyrics import Aligned, locate_original, next_in_line
 from pikaraoke.lib.score_keeper import Melody
 from pikaraoke.lib.youtube_dl import download_audio
+from pikaraoke.pipeline.context import CancelToken
+from pikaraoke.pipeline.stages.audio import to_wav
+from pikaraoke.pipeline.workers.calls import charts_available
+from pikaraoke.pipeline.workers.protocol import Worker, WorkerDied, WorkerError
 
-# Charts need far better audio than lining up does: the voice is separated
-# from it. Anything over a few minutes on the CPU is still a normal song.
-_MAKE_TIMEOUT_S = 30 * 60
 # YouTube now and then refuses a download (HTTP 403) that works moments later.
 _DOWNLOAD_ATTEMPTS = 3
 _DOWNLOAD_RETRY_WAIT_S = 5
 
 
-def _make_pitch(audio_path: str, out_path: str, model_dir: str) -> bool:
-    """Run chart_maker in its own process, at low priority; whether it succeeded."""
-    cmd = [sys.executable, "-m", "pikaraoke.lib.chart_maker", audio_path, out_path]
-    cmd += ["--model-dir", model_dir]
-    kwargs: dict = {}
-    if sys.platform == "win32":
-        kwargs["creationflags"] = subprocess.BELOW_NORMAL_PRIORITY_CLASS
-    else:
-        kwargs["preexec_fn"] = lambda: os.nice(10)
-    try:
-        result = subprocess.run(cmd, capture_output=True, timeout=_MAKE_TIMEOUT_S, **kwargs)
-    except (subprocess.TimeoutExpired, OSError) as e:
-        logging.warning(f"Chart: making failed: {e}")
-        return False
-    for line in result.stderr.decode("utf-8", "ignore").splitlines():
-        if line.startswith("Chart:"):
-            logging.info(line)
-    if result.returncode != 0:
-        logging.warning(f"Chart: making failed: {result.stderr.decode('utf-8', 'ignore')[-500:]}")
-        return False
-    return True
+def pitch_maker(stem_worker: Worker) -> Callable[[str, str], bool]:
+    """Make a recording's pitch curve with the stem worker: its vocals
+    separated out, then pitch-tracked; whether it worked."""
 
+    def make(audio_path: str, out_path: str) -> bool:
+        try:
+            with tempfile.TemporaryDirectory(prefix="pikaraoke-chart-") as tmp:
+                wav = Path(tmp) / "original.wav"
+                # The separator reads WAV reliably; YouTube audio comes as Opus or AAC.
+                to_wav(Path(audio_path), wav, CancelToken())
+                stems = stem_worker.call("separate", wav=str(wav), out_dir=tmp)
+                stem_worker.call("pitch", vocals=stems["vocals"], out=out_path)
+        except (WorkerDied, WorkerError, RuntimeError) as e:
+            logging.warning(f"Chart: making failed: {e}")
+            return False
+        return True
 
-def _addon_available() -> bool:
-    # Imported here, not at the top: chart_maker runs as its own process with
-    # -m, and importing it with the package first makes runpy warn.
-    from pikaraoke.lib.chart_maker import available
-
-    return available()
+    return make
 
 
 def _download_original(
@@ -80,7 +71,7 @@ def _download_original(
 
 
 def notes_from_file(path: str) -> list[chart.Note]:
-    """The notes in a pitch curve chart_maker wrote."""
+    """The notes in a pitch curve the stem worker wrote."""
     with open(path) as f:
         data = json.load(f)
     midi = np.array([np.nan if m is None else m for m in data["midi"]], dtype=float)
@@ -96,24 +87,25 @@ class ChartManager:
         self,
         db: KaraokeDatabase,
         events: EventSystem,
-        model_dir: str,
+        make_pitch: Callable[[str, str], bool],
         get_now_playing: Callable[[], str | None],
         get_query: Callable[[str, dict], str],
         get_duration: Callable[[str], float | None],
         notify: Callable[[], None],
         is_enabled: Callable[[], bool] = lambda: True,
-        available: Callable[[], bool] = lambda: _addon_available(),
+        available: Callable[[], bool] = charts_available,
         locate: Callable[..., Aligned | None] = locate_original,
         download: Callable[[str, str], str | None] = _download_original,
-        make_pitch: Callable[[str, str, str], bool] = _make_pitch,
         spawn: Callable = spawn,
         queue_position: Callable[[str], int | None] = lambda song: None,
+        defer: Callable[[str], bool] = lambda song: False,
     ) -> None:
         self._db = db
+        # Songs the karaoke pipeline makes the chart for.
+        self._defer = defer
         self._queue_position = queue_position
         # Failed songs retried by retry_failed this run, so each is tried once more.
         self._retried: set[str] = set()
-        self._model_dir = model_dir
         self._get_now_playing = get_now_playing
         self._get_query = get_query
         self._get_duration = get_duration
@@ -128,8 +120,10 @@ class ChartManager:
         self._making: str | None = None
         self._working = False
         self._is_available: bool | None = None
-        # After the lyrics lookup, which may have found the original already.
+        # After the lyrics lookup, which may have found the original already,
+        # or once the karaoke pipeline has found a song is not its to chart.
         events.on("lyrics_looked_up", self.request)
+        events.on("song_processed", self.request)
         events.on("playback_started", self._on_playback_started)
 
     def _on_playback_started(self) -> None:
@@ -141,14 +135,14 @@ class ChartManager:
 
     @property
     def available(self) -> bool:
-        """Whether the add-on is installed; checked once."""
+        """Whether the add-on's chart libraries are installed; checked once."""
         if self._is_available is None:
             self._is_available = self._available()
         return self._is_available
 
     def request(self, song_path: str) -> None:
         """Make a song's chart in the background, unless that has been tried."""
-        if not self._is_enabled() or not self.available:
+        if not self._is_enabled() or not self.available or self._defer(song_path):
             return
         if song_path in self._pending or song_path == self._making:
             return
@@ -159,13 +153,6 @@ class ChartManager:
         if not self._working:
             self._working = True
             self._spawn(self._work)
-
-    def request_all(self) -> int:
-        """Queue every song not yet tried; how many were queued."""
-        before = len(self._pending)
-        for path in self._db.get_paths_without_chart():
-            self.request(path)
-        return len(self._pending) - before
 
     def _work(self) -> None:
         try:
@@ -208,7 +195,7 @@ class ChartManager:
                 self._db.set_chart(song_path, None, "failed")
                 return
             out = os.path.join(tmp, "pitch.json")
-            if not self._make_pitch(audio, out, self._model_dir):
+            if not self._make_pitch(audio, out):
                 self._db.set_chart(song_path, None, "failed")
                 return
             notes = notes_from_file(out)

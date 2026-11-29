@@ -7,7 +7,7 @@ import threading
 from pikaraoke.lib.get_platform import get_data_directory
 
 # Bump when the schema changes and add a branch to _migrate().
-_SCHEMA_VERSION = 5
+_SCHEMA_VERSION = 6
 
 _SCHEMA = """
 PRAGMA journal_mode = WAL;
@@ -60,6 +60,10 @@ CREATE TABLE IF NOT EXISTS songs (
     chart TEXT,
     -- 'found', 'missing' (no original to make it from) or 'failed'; NULL until made.
     chart_status TEXT,
+    -- The karaoke pipeline (processing_manager.py): 'ready' (its vocals are
+    -- separated out and it plays without them), 'instrumental' (it had no
+    -- lead vocals), 'failed' or 'cancelled'; NULL until processed.
+    processing_status TEXT,
     created_at TEXT DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT DEFAULT CURRENT_TIMESTAMP
 );
@@ -290,6 +294,8 @@ class KaraokeDatabase:
             if from_version < 5:
                 for column in ("original_url", "chart", "chart_status"):
                     self._conn.execute(f"ALTER TABLE songs ADD COLUMN {column} TEXT")
+            if from_version < 6:
+                self._conn.execute("ALTER TABLE songs ADD COLUMN processing_status TEXT")
 
     def _table_exists(self, name: str) -> bool:
         row = self._conn.execute(
@@ -524,13 +530,28 @@ class KaraokeDatabase:
         """Clear a chart, so it is made again."""
         self.set_chart(file_path, None, None)
 
-    def get_paths_without_chart(self) -> list[str]:
-        """Songs no chart has been tried for yet, for making the whole library's."""
+    def get_paths_not_ready(self) -> list[str]:
+        """Songs not yet processed or charted, for getting the whole library ready."""
         with self._lock:
             rows = self._conn.execute(
-                "SELECT file_path FROM songs WHERE chart_status IS NULL ORDER BY file_path"
+                "SELECT file_path FROM songs"
+                " WHERE chart_status IS NULL OR processing_status IS NULL ORDER BY file_path"
             ).fetchall()
         return [row[0] for row in rows]
+
+    def get_processing_status(self, file_path: str) -> str | None:
+        """Where the karaoke pipeline is with a song; None if not yet processed."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT processing_status FROM songs WHERE file_path = ?", (file_path,)
+            ).fetchone()
+        return row[0] if row else None
+
+    def set_processing_status(self, file_path: str, status: str | None) -> None:
+        with self._lock, self._conn:
+            self._conn.execute(
+                "UPDATE songs SET processing_status = ? WHERE file_path = ?", (status, file_path)
+            )
 
     def set_duration(self, file_path: str, seconds: float) -> None:
         """Store a duration in whole seconds, only if the row has none yet.

@@ -26,21 +26,6 @@ def _entry(track, artist="YOASOBI", duration=262.0, lrc="[00:10.00]沈むよう�
     }
 
 
-class TestParseLrc:
-    def test_reads_timed_lines_in_order_and_skips_tags(self):
-        lrc = "[ar:YOASOBI]\n[00:15.50]二人だけの\n[00:09.01] 沈むように \n[01:02.5]"
-
-        assert lyrics.parse_lrc(lrc) == [(9.01, "沈むように"), (15.5, "二人だけの"), (62.5, "")]
-
-    def test_a_repeated_line_shows_at_each_of_its_times(self):
-        assert lyrics.parse_lrc("[00:01.00][00:30.00]chorus") == [(1.0, "chorus"), (30.0, "chorus")]
-
-    def test_a_translation_under_a_line_is_dropped(self):
-        lrc = "[00:05.00]夜に駆ける\n[00:05.00]Racing into the night"
-
-        assert lyrics.parse_lrc(lrc) == [(5.0, "夜に駆ける")]
-
-
 def test_japanese_lyrics_carry_romaji_and_kana():
     built = lyrics.build_lyrics([(1.0, "君は僕に似ている"), (4.0, "")])
 
@@ -267,7 +252,7 @@ def test_a_song_is_looked_up_when_it_starts(tmp_path):
     assert room.lookups == [(SONG, f"query for {SONG}")]
     assert room.manager.state(SONG) == {
         "status": "found",
-        "modes": ["off", "romaji", "kana"],
+        "modes": ["off", "on", "romaji", "kana"],
         "mode": "off",
         "offset": 7.5,
     }
@@ -315,7 +300,7 @@ def test_mode_and_timing_are_remembered_per_song(tmp_path):
 
     assert room.manager.set_mode(SONG, "kana")
     assert room.manager.nudge(SONG, -0.5)
-    assert not room.manager.set_mode(SONG, "on")  # not a mode a Japanese song has
+    assert not room.manager.set_mode(SONG, "karaoke")  # not a mode at all
 
     assert room.manager.state(SONG)["mode"] == "kana"
     assert room.manager.state(SONG)["offset"] == 7.0

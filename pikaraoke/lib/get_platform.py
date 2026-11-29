@@ -180,6 +180,13 @@ def get_data_directory() -> str:
     return path
 
 
+def get_song_files_directory(song_id: int) -> str:
+    """Where what is made from a song (its karaoke track, separated vocals,
+    captions) is kept: by its library id, so a rename keeps them, and outside
+    the song folder, so the library scan never takes them for songs."""
+    return os.path.join(get_data_directory(), "songs", str(song_id))
+
+
 def is_running_in_docker():
     """Check if we're running in a container using existence of /.dockerenv."""
     return os.path.exists("/.dockerenv")

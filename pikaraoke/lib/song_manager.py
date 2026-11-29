@@ -3,10 +3,12 @@
 import contextlib
 import logging
 import os
+import shutil
 from collections.abc import Callable
 
 from pikaraoke.lib.events import EventSystem
 from pikaraoke.lib.ffmpeg import get_media_duration
+from pikaraoke.lib.get_platform import get_song_files_directory
 from pikaraoke.lib.karaoke_database import KaraokeDatabase
 from pikaraoke.lib.library_scanner import build_song_record
 from pikaraoke.lib.metadata_parser import (
@@ -312,6 +314,11 @@ class SongManager:
         for companion in companions:
             with contextlib.suppress(FileNotFoundError):
                 os.remove(companion)
+        # Its karaoke track and vocals, kept by library id.
+        song_id, _ = self._db.get_song_identity(song_path)
+        if song_id is not None:
+            with contextlib.suppress(FileNotFoundError):
+                shutil.rmtree(get_song_files_directory(song_id))
         self.songs.remove(song_path)
         self._db.delete_by_path(song_path)
 

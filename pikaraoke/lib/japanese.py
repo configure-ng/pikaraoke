@@ -85,6 +85,11 @@ def _words(japanese: str) -> list[tuple[str, str | None, str, str]]:
     ]
 
 
+def split_words(line: str) -> list[str]:
+    """A line's words as written, for lining them up with sung audio one by one."""
+    return [w.surface for w in _get_tagger()(line) if w.surface.strip()]
+
+
 def _convert(line: str, japanese: Callable[[str], str], other: Callable[[str], str]) -> str:
     """Convert the Japanese stretches of a line one way and the rest another."""
     line = unicodedata.normalize("NFKC", line)

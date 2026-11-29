@@ -42,10 +42,15 @@ def set_guide(state: str):
 @notes_bp.route("/api/notes/retry", methods=["POST"])
 @public
 def retry():
-    """Try again to make the playing song's chart, after it could not be made."""
+    """Try again to make the playing song's chart, after it could not be made:
+    a karaoke track's by processing it again."""
     song = _playing()
     if song:
-        get_karaoke_instance().chart_manager.retry(song)
+        k = get_karaoke_instance()
+        if k.processing_manager.owns(song):
+            k.processing_manager.reprocess(song)
+        else:
+            k.chart_manager.retry(song)
     return jsonify({"success": bool(song)})
 
 
