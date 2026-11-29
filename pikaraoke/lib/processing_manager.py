@@ -16,6 +16,7 @@ import logging
 import os
 import re
 import tempfile
+import threading
 import time
 from collections import deque
 from collections.abc import Callable
@@ -28,7 +29,7 @@ from pikaraoke.lib.events import EventSystem
 from pikaraoke.lib.genius import GeniusClient
 from pikaraoke.lib.get_platform import get_song_files_directory
 from pikaraoke.lib.karaoke_database import KaraokeDatabase
-from pikaraoke.lib.lyrics import next_in_line
+from pikaraoke.lib.lyrics import in_thread, next_in_line
 from pikaraoke.pipeline.config import PipelineConfig
 from pikaraoke.pipeline.context import (
     CancelToken,
@@ -37,7 +38,7 @@ from pikaraoke.pipeline.context import (
     StageContext,
 )
 from pikaraoke.pipeline.stages.audio import SeparateStage, stems
-from pikaraoke.pipeline.stages.lyric_align import LyricAlignStage
+from pikaraoke.pipeline.stages.lyric_align import LyricAlignStage, sung_language
 from pikaraoke.pipeline.stages.lyric_source import LyricSourceStage
 from pikaraoke.pipeline.stages.results import NoteChartStage, SaveLyricsStage
 from pikaraoke.pipeline.workers.calls import Workers
@@ -85,15 +86,19 @@ class ProcessingLog:
 
 class _LogHandler(logging.Handler):
     """Copies the pipeline's own log records to the dashboard's log: those
-    made in the greenlet processing songs, not the rest of the server's."""
+    made in the greenlet processing songs or the threads it runs work in,
+    not the rest of the server's."""
 
-    def __init__(self, log: ProcessingLog, greenlet: Callable[[], object]) -> None:
+    def __init__(
+        self, log: ProcessingLog, greenlet: Callable[[], object], threads: set[int]
+    ) -> None:
         super().__init__(logging.INFO)
         self._log = log
         self._greenlet = greenlet
+        self._threads = threads
 
     def emit(self, record: logging.LogRecord) -> None:
-        if getcurrent() is self._greenlet():
+        if record.thread in self._threads or getcurrent() is self._greenlet():
             self._log.add(record.getMessage())
 
 
@@ -116,6 +121,7 @@ class ProcessingManager:
         display_name: Callable[[str], str],
         notify: Callable[[], None],
         is_enabled: Callable[[], bool] = lambda: True,
+        make_charts: Callable[[], bool] = lambda: True,
         available: Callable[[], bool] = addon_available,
         queue_position: Callable[[str], int | None] = lambda song: None,
         files_dir: Callable[[int], str] = get_song_files_directory,
@@ -131,6 +137,7 @@ class ProcessingManager:
         self._display_name = display_name
         self._notify = notify
         self._is_enabled = is_enabled
+        self._make_charts = make_charts
         self._available = available
         self._queue_position = queue_position
         self._files_dir = files_dir
@@ -138,20 +145,28 @@ class ProcessingManager:
         self._config = config or PipelineConfig()
         self._separate = SeparateStage(workers.stem, self._config)
         self._lyric_stages = [
-            LyricSourceStage(db, genius, get_duration),
-            LyricAlignStage(workers, self._config),
+            LyricSourceStage(
+                db, genius, get_duration, language=lambda ctx: sung_language(workers, ctx)
+            ),
+            LyricAlignStage(workers, self._config, run=self._in_thread),
             SaveLyricsStage(db),
         ]
         self._chart = NoteChartStage(db, workers)
         self._is_available: bool | None = None
         self._pending: list[str] = []
         self._choices: dict[str, dict] = {}
+        # Songs processed already that only need their chart made.
+        self._chart_only: set[str] = set()
+        # Failed songs and charts tried again this run, so each is tried once more.
+        self._retried: set[str] = set()
+        self._chart_retried: set[str] = set()
         self._active: _Active | None = None
         self._recent: deque[dict] = deque(maxlen=_RECENT)
         self._working = False
         self._greenlet = None
+        self._threads: set[int] = set()
         self._notify_due = False
-        logging.getLogger().addHandler(_LogHandler(self.log, lambda: self._greenlet))
+        logging.getLogger().addHandler(_LogHandler(self.log, lambda: self._greenlet, self._threads))
 
     @property
     def available(self) -> bool:
@@ -171,12 +186,31 @@ class ProcessingManager:
         return self._db.get_processing_status(song_path) in (None, READY)
 
     def request(self, song_path: str) -> bool:
-        """Process a song in the background unless it has been; whether it is
-        this pipeline's (see owns)."""
+        """Process a song in the background unless it has been, or make the
+        chart of one processed without (charts turned on since, or failed);
+        whether it is this pipeline's (see owns). A song that failed is
+        tried once more a run, as failed charts are."""
+        status = self._db.get_processing_status(song_path)
+        if status == FAILED and song_path not in self._retried and self.reprocess(song_path):
+            self._retried.add(song_path)
+            return True
         if not self.owns(song_path):
             return False
-        if self._db.get_processing_status(song_path) is None:
+        if status is None:
             self._enqueue(song_path)
+        elif status == READY and self._needs_chart(song_path):
+            self._chart_only.add(song_path)
+            self._enqueue(song_path)
+        return True
+
+    def _needs_chart(self, song_path: str) -> bool:
+        if not self._make_charts() or song_path in self._chart_retried:
+            return False
+        row = self._db.get_chart(song_path)
+        if row is None or row["status"] not in (None, "failed"):
+            return False
+        if row["status"] == "failed":
+            self._chart_retried.add(song_path)
         return True
 
     def reprocess(self, song_path: str, lyrics_choice: dict | None = None) -> bool:
@@ -187,6 +221,7 @@ class ProcessingManager:
         if self._db.get_song_identity(song_path)[0] is None:
             return False
         self._db.set_processing_status(song_path, None)
+        self._chart_only.discard(song_path)
         if lyrics_choice:
             self._choices[song_path] = lyrics_choice
         self._enqueue(song_path)
@@ -197,7 +232,10 @@ class ProcessingManager:
         if song_path in self._pending:
             self._pending.remove(song_path)
             self._choices.pop(song_path, None)
-            self._db.set_processing_status(song_path, CANCELLED)
+            if song_path in self._chart_only:
+                self._chart_only.discard(song_path)  # still a karaoke track
+            else:
+                self._db.set_processing_status(song_path, CANCELLED)
             self._changed()
             return True
         if self._is_active(song_path):
@@ -245,6 +283,20 @@ class ProcessingManager:
 
     # --- The work ---
 
+    def _in_thread(self, f: Callable):
+        """Run CPU-bound pipeline work off the server's loop, its logs still
+        going to the dashboard."""
+
+        def tracked():
+            ident = threading.get_ident()
+            self._threads.add(ident)
+            try:
+                return f()
+            finally:
+                self._threads.discard(ident)
+
+        return in_thread(tracked)
+
     def _is_active(self, song_path: str) -> bool:
         return self._active is not None and self._active.song == song_path
 
@@ -278,8 +330,10 @@ class ProcessingManager:
         self.log.percent = None
         self._changed()
         logging.info(f"Processing: {name}")
+        chart_only = song_path in self._chart_only
+        self._chart_only.discard(song_path)
         try:
-            record.update(self._run(song_path, lyrics_choice))
+            record.update(self._run(song_path, lyrics_choice, chart_only))
         except PipelineCancelled:
             logging.info(f"Processing: cancelled {name}")
             # Once its vocals are separated out it plays as a karaoke track,
@@ -301,8 +355,12 @@ class ProcessingManager:
         # Its note chart, if it turned out not to be ours to make.
         self._events.emit("song_processed", song_path)
 
-    def _run(self, song_path: str, lyrics_choice: dict | None) -> dict:
-        if not lyrics_choice and _KARAOKE_TITLE.search(os.path.basename(song_path)):
+    def _run(self, song_path: str, lyrics_choice: dict | None, chart_only: bool = False) -> dict:
+        if (
+            not chart_only
+            and not lyrics_choice
+            and _KARAOKE_TITLE.search(os.path.basename(song_path))
+        ):
             logging.info("Processing: the title says it is already a karaoke track")
             return {"status": INSTRUMENTAL}
         files = self._files_for(song_path)
@@ -324,12 +382,20 @@ class ProcessingManager:
             self._db.set_processing_status(song_path, READY)
             if song_path == self._get_now_playing():
                 self._notify()
-            lyrics = self._run_optional(ctx, self._lyric_stages, "Lyrics")
-            if lyrics is None and ctx.artifacts.get("lyrics_saved"):
-                lyrics = ctx.artifacts["lyric_method"]
-            if song_path == self._get_now_playing():
-                self._notify()
-            chart = self._run_optional(ctx, [self._chart], "Chart") or ctx.artifacts.get("chart")
+            lyrics = None
+            if not chart_only:
+                lyrics = self._run_optional(ctx, self._lyric_stages, "Lyrics")
+                if lyrics is None and ctx.artifacts.get("lyrics_saved"):
+                    lyrics = ctx.artifacts["lyric_method"]
+                if song_path == self._get_now_playing():
+                    self._notify()
+            chart = None
+            if self._make_charts():
+                chart = self._run_optional(ctx, [self._chart], "Chart") or ctx.artifacts.get(
+                    "chart"
+                )
+                if chart == "failed":
+                    self._db.set_chart(song_path, None, "failed")
         return {"status": READY, "lyrics": lyrics, "chart": chart}
 
     @staticmethod

@@ -403,6 +403,7 @@ class Karaoke:
             display_name=self.song_manager.display_name_from_path,
             notify=self.update_now_playing_socket,
             is_enabled=lambda: bool(self.preferences.get_or_default("make_karaoke")),
+            make_charts=lambda: bool(self.preferences.get_or_default("make_charts")),
             queue_position=self._queue_position,
         )
         self.events.on("lyrics_looked_up", self.processing_manager.request)
@@ -575,6 +576,8 @@ class Karaoke:
         """Log all current settings at debug level."""
         output = ""
         for key, value in sorted(vars(self).items()):
+            if key in PreferenceManager.SECRETS and value:
+                value = "<hidden>"
             output += f"  {key}: {value}\n"
         logging.debug("\n\n" + output)
 

@@ -57,6 +57,14 @@ class TestChangePreferencesBroadcast:
             "preferences_update", {"key": "disable_bg_video", "value": "True"}
         )
 
+    def test_a_secret_is_never_broadcast(self, client, route_mocks):
+        route_mocks["karaoke"].preferences.set.return_value = (True, "Success")
+
+        client.post("/api/change_preferences", data={"pref": "genius_token", "val": "s3cret"})
+
+        route_mocks["karaoke"].preferences.set.assert_called_once_with("genius_token", "s3cret")
+        route_mocks["broadcast"].assert_not_called()
+
     def test_does_not_broadcast_on_failure(self, client, route_mocks):
         route_mocks["karaoke"].preferences.set.return_value = (False, "Error")
 

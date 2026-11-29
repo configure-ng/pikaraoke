@@ -250,7 +250,9 @@ def test_a_song_is_looked_up_when_it_starts(tmp_path):
     room.run_lookups()
 
     assert room.lookups == [(SONG, f"query for {SONG}")]
-    assert room.manager.state(SONG) == {
+    state = room.manager.state(SONG)
+    assert isinstance(state.pop("version"), int)
+    assert state == {
         "status": "found",
         "modes": ["off", "on", "romaji", "kana"],
         "mode": "off",
@@ -305,6 +307,17 @@ def test_mode_and_timing_are_remembered_per_song(tmp_path):
     assert room.manager.state(SONG)["mode"] == "kana"
     assert room.manager.state(SONG)["offset"] == 7.0
     assert room.manager.lines(SONG) == {"japanese": True, "lines": [{"t": 1, "text": "夜"}]}
+
+
+def test_the_version_changes_with_the_lyrics(tmp_path):
+    room = _Room(tmp_path)
+    room.manager.request(SONG)
+    room.run_lookups()
+    before = room.manager.state(SONG)["version"]
+
+    room.db.set_lyrics(SONG, '{"lines": [{"t": 2, "text": "timed again"}]}', 0.0)
+
+    assert room.manager.state(SONG)["version"] != before
 
 
 def test_a_song_without_lyrics_serves_none(tmp_path):

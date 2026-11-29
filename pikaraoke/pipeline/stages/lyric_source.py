@@ -91,11 +91,14 @@ class LyricSourceStage:
         db: KaraokeDatabase,
         genius: Callable[[], GeniusClient],
         get_duration: Callable[[str], float | None],
+        language: Callable[[StageContext], str],
         fetch_captions: Callable[[str, str, str], str | None] = download_captions,
     ) -> None:
         self._db = db
         self._genius = genius
         self._get_duration = get_duration
+        # The language sung (lyric_align.sung_language): captions are fetched in it.
+        self._language = language
         self._fetch_captions = fetch_captions
 
     def run(self, ctx: StageContext) -> None:
@@ -125,7 +128,7 @@ class LyricSourceStage:
             return None
         if source == "lrclib":
             return stored
-        captions = self._captions_sheet(ctx, row, stored)
+        captions = self._captions_sheet(ctx, stored)
         if captions is not None and (source == "captions" or self._agrees(captions, stored)):
             return captions
         return stored
@@ -155,10 +158,8 @@ class LyricSourceStage:
             sheet.cues = lrclib.cue_spans_for_lines(timed, sheet.lines)
         return sheet
 
-    def _captions_sheet(
-        self, ctx: StageContext, row: dict | None, stored: LyricSheet | None
-    ) -> LyricSheet | None:
-        path = self._captions(ctx, row, stored)
+    def _captions_sheet(self, ctx: StageContext, stored: LyricSheet | None) -> LyricSheet | None:
+        path = self._captions(ctx, stored)
         if path is None:
             return None
         texts, spans = cue_spans_from_srt(path.read_text(encoding="utf-8"))
@@ -171,9 +172,7 @@ class LyricSourceStage:
         )
         return sheet
 
-    def _captions(
-        self, ctx: StageContext, row: dict | None, stored: LyricSheet | None
-    ) -> Path | None:
+    def _captions(self, ctx: StageContext, stored: LyricSheet | None) -> Path | None:
         """The video's captions in the song's language, fetched once and kept."""
         kept, none = ctx.files_dir / CAPTIONS_FILE, ctx.files_dir / NO_CAPTIONS_FILE
         if kept.is_file():
@@ -184,11 +183,14 @@ class LyricSourceStage:
         url = canonical_youtube_url(youtube_id) if youtube_id else None
         if url is None:
             return None
-        name = (row or {}).get("title") or ctx.song_path.stem
-        is_japanese = stored.japanese if stored else japanese.is_japanese(name)
+        # Captions in another language than the one sung are a translation.
+        if stored is not None and stored.japanese:
+            language = ctx.artifacts["language"] = "ja"
+        else:
+            language = self._language(ctx)
         os.makedirs(ctx.files_dir, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix="pikaraoke-captions-") as tmp:
-            found = self._fetch_captions(url, "ja" if is_japanese else "en", tmp)
+            found = self._fetch_captions(url, language, tmp)
             if found is None:
                 none.touch()
                 return None

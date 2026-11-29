@@ -186,6 +186,8 @@ def _load(args: list[str]) -> _State:
     # those lines and logs its own summary.
     logging.getLogger("stable_whisper").setLevel(logging.ERROR)
     warnings.filterwarnings("ignore", category=UserWarning, module="stable_whisper")
+    # Whisper loads its alignment heads with torch.jit, which torch says will go.
+    warnings.filterwarnings("ignore", category=FutureWarning, module="torch")
     state = _State(args[0], config)
     logging.info("Whisper worker ready")
     return state

@@ -79,6 +79,20 @@ def regroup_words(words: list[dict], tokens: list[str]) -> list[dict]:
     return out
 
 
+def sung_language(workers: Workers, ctx: StageContext) -> str:
+    """The language the vocals are sung in, heard by Whisper; once a run."""
+    if "language" not in ctx.artifacts:
+        ctx.artifacts["language"] = model_call(
+            ctx.cancel,
+            Phase.TRANSCRIBE,
+            workers.whisper,
+            "language",
+            audio=str(ctx.artifacts["vocals_wav"]),
+        )
+        logging.info(f"Lyrics: sung in {ctx.artifacts['language']}")
+    return ctx.artifacts["language"]
+
+
 def _wav_duration(path: Path) -> float:
     with wave.open(str(path)) as wav:
         return wav.getnframes() / wav.getframerate()
@@ -97,16 +111,18 @@ class LyricAlignStage:
         sheet: LyricSheet | None = ctx.artifacts.get("sheet")
         vocals = Path(ctx.artifacts["vocals_wav"])
         if sheet is not None and sheet.japanese:
-            language = "ja"
+            language = ctx.artifacts["language"] = "ja"
         else:
-            language = self._call(ctx, Phase.TRANSCRIBE, "language", audio=str(vocals))
-            logging.info(f"Lyrics: sung in {language}")
-        ctx.artifacts["language"] = language
+            language = sung_language(self._workers, ctx)
 
         if sheet is None or not sheet.lines:
-            ctx.artifacts["line_objects"] = self._call(
+            lines = self._call(
                 ctx, Phase.TRANSCRIBE, "transcribe_lines", audio=str(vocals), language=language
             )
+            if language == "ja":
+                for line in lines:
+                    line["words"] = regroup_words(line["words"], japanese.split_words(line["text"]))
+            ctx.artifacts["line_objects"] = lines
             ctx.artifacts["lyric_method"] = "transcribe"
             return
         ctx.artifacts["line_objects"] = self._joint(ctx, sheet, vocals, language)

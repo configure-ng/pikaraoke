@@ -38,9 +38,9 @@ class Workers:
         )
 
     def stop(self) -> None:
-        """Hand the models' memory back, once nothing is using them."""
-        self.stem.stop()
-        self.whisper.stop()
+        """Stop both workers, as the server shuts down, killing any job running."""
+        self.stem.stop(wait=False)
+        self.whisper.stop(wait=False)
 
 
 def model_call(cancel: CancelToken, phase: Phase, worker: Worker, op: str, **params):

@@ -70,6 +70,9 @@ class PreferenceManager:
         "suggestion_name_order": "artist_title",
     }
 
+    # Kept out of logs and never broadcast to the room's screens.
+    SECRETS = frozenset({"genius_token"})
+
     def __init__(self, config_file_path: str = "config.ini", target: object | None = None) -> None:
         """Initialize with config path and optional target object to sync.
 
@@ -135,7 +138,8 @@ class PreferenceManager:
 
         Returns (success, message) tuple.
         """
-        logging.debug(f"Changing preference [{section}] << {preference} >> to {val}")
+        shown = "<hidden>" if preference in self.SECRETS else val
+        logging.debug(f"Changing preference [{section}] << {preference} >> to {shown}")
         try:
             # Read existing config to preserve other preferences
             self._config_obj.read(self.config_file_path, encoding="utf-8")

@@ -127,7 +127,7 @@ def test_lrclib_lines_are_read_in_video_time(db):
     assert lrclib_lines(db.get_lyrics(SONG)) == [list(line) for line in LRCLIB]
 
 
-def _source(db, captions=None):
+def _source(db, captions=None, sung="en"):
     fetched = []
 
     def fetch(url, language, dest):
@@ -139,8 +139,12 @@ def _source(db, captions=None):
             f.write(captions)
         return path
 
+    def language(ctx):
+        fetched.append(("detected", sung))
+        return sung
+
     stage = LyricSourceStage(
-        db, genius=lambda: None, get_duration=lambda s: 200, fetch_captions=fetch
+        db, genius=lambda: None, get_duration=lambda s: 200, language=language, fetch_captions=fetch
     )
     return stage, fetched
 
@@ -165,7 +169,7 @@ def test_lrclib_lyrics_are_lined_up_when_there_are_no_captions(db, tmp_path):
     sheet = ctx.artifacts["sheet"]
     assert sheet.origin == "lrclib" and sheet.lines == ["Ikutsu kanashimi", "Kimi no kokoro"]
     assert sheet.cues[0][0] == 12.0
-    assert fetched == [("https://www.youtube.com/watch?v=abcdefghijk", "en")]
+    assert fetched == [("detected", "en"), ("https://www.youtube.com/watch?v=abcdefghijk", "en")]
     assert (ctx.files_dir / NO_CAPTIONS_FILE).is_file()
 
 
@@ -185,7 +189,27 @@ def test_captions_are_fetched_once(db, tmp_path):
     stage.run(_ctx(tmp_path))
     stage.run(_ctx(tmp_path))
 
-    assert len(fetched) == 1
+    assert [f for f in fetched if f[0] != "detected"] == [
+        ("https://www.youtube.com/watch?v=abcdefghijk", "en")
+    ]
+
+
+def test_captions_are_fetched_in_the_language_sung(db, tmp_path):
+    stage, fetched = _source(db, sung="es")
+    ctx = _ctx(tmp_path)
+
+    stage.run(ctx)
+
+    assert fetched[-1][1] == "es"
+
+
+def test_japanese_lyrics_fetch_japanese_captions_without_listening(db, tmp_path):
+    db.set_lyrics(SONG, json.dumps(build_lyrics([(1.0, "夜に駆ける")])), 0.0)
+    stage, fetched = _source(db)
+
+    stage.run(_ctx(tmp_path))
+
+    assert fetched == [("https://www.youtube.com/watch?v=abcdefghijk", "ja")]
 
 
 def test_lyrics_can_be_picked_to_be_heard_from_the_vocals(db, tmp_path):

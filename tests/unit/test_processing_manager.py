@@ -1,5 +1,8 @@
 """Tests for ProcessingManager: making karaoke tracks a song at a time, in the background."""
 
+import logging
+
+import gevent
 import pytest
 
 from pikaraoke.lib.events import EventSystem
@@ -28,7 +31,7 @@ class _Stage:
 
 
 class _Room:
-    def __init__(self, tmp_path, has_vocals=True, fail=None, available=True):
+    def __init__(self, tmp_path, has_vocals=True, fail=None, available=True, charts=True):
         self.db = KaraokeDatabase(str(tmp_path / "pikaraoke.db"))
         self.db.insert_songs(
             [{"file_path": p, "youtube_id": None, "format": "mp4"} for p in (SONG, OTHER, KARAOKE)]
@@ -38,6 +41,7 @@ class _Room:
         self.events.on("song_processed", self.processed.append)
         self.playing = None
         self.enabled = True
+        self.charts = charts
         self.spawned = []
         self.files = tmp_path / "files"
         self.manager = ProcessingManager(
@@ -50,6 +54,7 @@ class _Room:
             display_name=lambda path: path.rsplit("/", 1)[-1],
             notify=lambda: None,
             is_enabled=lambda: self.enabled,
+            make_charts=lambda: self.charts,
             available=lambda: available,
             files_dir=lambda song_id: str(self.files / str(song_id)),
             spawn=lambda f, *args: self.spawned.append((f, args)),
@@ -75,7 +80,13 @@ class _Room:
 
         self.manager._separate = _Stage(self.runs, "separate", separate)
         self.manager._lyric_stages = [_Stage(self.runs, "lyrics", lyrics)]
-        self.manager._chart = _Stage(self.runs, "chart")
+
+        def chart(ctx):
+            if fail == "chart":
+                raise RuntimeError("no pitch")
+            self.db.set_chart(str(ctx.song_path), None, "missing")
+
+        self.manager._chart = _Stage(self.runs, "chart", chart)
 
     def work(self):
         """Run the background work spawned so far."""
@@ -231,3 +242,68 @@ def test_a_progress_bar_redraws_one_log_line():
 
     assert list(log.lines) == ["Loading model", "Separating  60%|######    | 6/10", "Done"]
     assert log.percent == 60
+
+
+def test_logs_from_the_pipeline_reach_the_dashboard_and_others_do_not(room):
+    def stage(ctx):
+        logging.getLogger().warning("in the pipeline")
+        room.manager._in_thread(lambda: logging.getLogger().warning("in its thread"))
+
+    room.manager._lyric_stages = [_Stage(room.runs, "lyrics", stage)]
+    room.spawned.clear()
+    room.manager._spawn = lambda f, *args: gevent.spawn(f, *args)
+    room.manager.request(SONG)
+    gevent.sleep(0.1)
+    logging.getLogger().warning("elsewhere in the server")
+
+    assert "in the pipeline" in room.manager.log.lines
+    assert "in its thread" in room.manager.log.lines
+    assert "elsewhere in the server" not in room.manager.log.lines
+
+
+def test_no_chart_is_made_with_charts_turned_off(tmp_path):
+    room = _Room(tmp_path, charts=False)
+
+    room.manager.request(SONG)
+    room.work()
+
+    assert [r[0] for r in room.runs] == ["separate", "lyrics"]
+
+
+def test_a_processed_song_gets_its_chart_once_charts_are_turned_on(tmp_path):
+    room = _Room(tmp_path, charts=False)
+    room.manager.request(SONG)
+    room.work()
+
+    room.charts = True
+    room.manager.request(SONG)
+    room.work()
+
+    assert [r[0] for r in room.runs] == ["separate", "lyrics", "separate", "chart"]
+    assert room.manager.status(SONG) == "ready"
+
+
+def test_a_failed_chart_is_recorded_and_tried_once_more_a_run(tmp_path):
+    room = _Room(tmp_path, fail="chart")
+    room.manager.request(SONG)
+    room.work()
+    assert room.db.get_chart(SONG)["status"] == "failed"
+
+    for _ in range(2):
+        room.manager.request(SONG)
+        room.work()
+
+    assert [r[0] for r in room.runs].count("chart") == 2
+
+
+def test_a_failed_song_is_tried_once_more_a_run(tmp_path):
+    room = _Room(tmp_path, fail="separate")
+    room.manager.request(SONG)
+    room.work()
+
+    assert room.manager.request(SONG)
+    room.work()
+    assert not room.manager.request(SONG)  # failed again: the charts take it
+    room.work()
+
+    assert [r[0] for r in room.runs].count("separate") == 2

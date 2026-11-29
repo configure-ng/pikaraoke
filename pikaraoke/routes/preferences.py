@@ -28,7 +28,7 @@ def change_preferences(form):
     preference = form["pref"]
     val = form["val"]
     success, message = k.preferences.set(preference, val)
-    if success:
+    if success and preference not in PreferenceManager.SECRETS:
         broadcast_event("preferences_update", {"key": preference, "value": val})
         if preference in _SCORE_PHRASE_KEYS:
             broadcast_event("score_phrases_update", _get_active_score_phrases(k))

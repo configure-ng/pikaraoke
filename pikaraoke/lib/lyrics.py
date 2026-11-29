@@ -15,6 +15,7 @@ import json
 import logging
 import re
 import tempfile
+import zlib
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -385,6 +386,9 @@ class LyricsManager:
             "modes": modes,
             "mode": row["mode"] if row["mode"] in modes else "off",
             "offset": row["offset"],
+            # Changes when the lyrics do (timed again by the karaoke pipeline,
+            # say), so the TV fetches them again.
+            "version": zlib.crc32(row["lyrics"].encode()) if row["lyrics"] else None,
         }
 
     def lines(self, song_path: str | None) -> dict | None:

@@ -839,6 +839,16 @@ describe("generated lyrics", () => {
     expect(lyricsEndpoint.requests).toHaveLength(1);
   });
 
+  it("fetches the lyrics again when they change while the song plays", async () => {
+    await loadLyrics("on", 0);
+
+    lyricsEndpoint.result = { japanese: true, lines: [{ ...LINES[0], text: "timed again" }] };
+    playing({ ...found("on"), version: 7 });
+
+    await vi.waitFor(() => expect(lyricsEndpoint.requests).toHaveLength(2));
+    await vi.waitFor(() => expect(state().lyrics.lines[0].text).toBe("timed again"));
+  });
+
   it("drops the previous song's lyrics when the song changes", async () => {
     await loadLyrics("romaji", 0);
 

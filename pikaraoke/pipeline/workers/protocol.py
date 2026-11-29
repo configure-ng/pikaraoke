@@ -57,7 +57,7 @@ class Worker:
         module: str,
         args: list[str],
         on_log: Callable[[str], None],
-        popen: Callable[..., subprocess.Popen] = subprocess.Popen,
+        popen: Callable[..., subprocess.Popen] | None = None,
     ) -> None:
         self._module = module
         self._args = args
@@ -75,8 +75,11 @@ class Worker:
 
     def _start(self) -> None:
         cmd = [sys.executable, "-m", self._module, *self._args]
+        # Looked up now, not when this module was imported: that can be before
+        # gevent patches subprocess, whose own Popen then fails under it.
+        popen = self._popen or subprocess.Popen
         # Text mode reads tqdm's carriage-return progress updates as lines.
-        self._process = self._popen(
+        self._process = popen(
             cmd,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
@@ -154,8 +157,15 @@ class Worker:
         if not self._lock.locked():
             self.stop()
 
-    def stop(self) -> None:
-        """Let the worker exit, handing its memory back; it starts again when needed."""
+    def stop(self, wait: bool = True) -> None:
+        """Let the worker exit, handing its memory back; it starts again when
+        needed. Without waiting, a job running is killed with it: the server
+        is shutting down."""
+        if not wait and self._lock.locked():
+            process, self._process = self._process, None
+            if process is not None and process.poll() is None:
+                process.kill()
+            return
         with self._lock:
             process, self._process = self._process, None
         if process is None or process.poll() is not None:

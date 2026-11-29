@@ -148,7 +148,8 @@ const fetchScore = async (playbackId) => {
 // phone. Fetched once per song; the mode and timing ride now_playing.
 let lyrics = null;
 let lyricsSong = null;
-let lyricsFetched = false;
+// The version of the lyrics fetched (see LyricsManager.state), or null.
+let lyricsFetched = null;
 let lyricsMode = "off";
 let lyricsOffset = 0;
 // A line shows a beat before it is sung, to be read in time.
@@ -189,12 +190,13 @@ const updateLyrics = (np) => {
   if (song !== lyricsSong) {
     lyricsSong = song;
     lyrics = null;
-    lyricsFetched = false;
+    lyricsFetched = null;
   }
   lyricsMode = state ? state.mode : "off";
   lyricsOffset = state ? state.offset || 0 : 0;
-  if (song && state && state.status === "found" && !lyricsFetched) {
-    lyricsFetched = true;
+  const version = state ? state.version ?? "found" : null;
+  if (song && state && state.status === "found" && lyricsFetched !== version) {
+    lyricsFetched = version;
     fetchLyrics(song);
   }
   renderLyrics();
