@@ -227,6 +227,11 @@ if [ "$AI" == "y" ]; then
     # The vocal separator pins an old beartype that fails on new Pythons.
     OVERRIDES="$(mktemp)"
     echo "beartype>=0.22" > "$OVERRIDES"
+    # Whisper asks for the NVIDIA build of triton, whose files would overwrite
+    # the AMD build's (triton-rocm, which comes with PyTorch for ROCm).
+    if [[ "$TORCH_BACKEND" == rocm* ]]; then
+        echo 'triton; sys_platform == "never"' >> "$OVERRIDES"
+    fi
     EXTRA_ARGS=(--torch-backend "$TORCH_BACKEND" --overrides "$OVERRIDES")
 fi
 if uv tool list | grep -q "pikaraoke"; then

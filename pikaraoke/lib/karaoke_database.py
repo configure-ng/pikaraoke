@@ -9,6 +9,33 @@ from pikaraoke.lib.get_platform import get_data_directory
 # Bump when the schema changes and add a branch to _migrate().
 _SCHEMA_VERSION = 6
 
+# Columns added since 1.20.0: (the version that added it, table, column, type).
+_MIGRATIONS: tuple[tuple[int, str, str, str], ...] = (
+    (2, "songs", "suggested_genre", "TEXT"),
+    (2, "songs", "suggested_year", "INTEGER"),
+    (2, "songs", "suggested_score", "INTEGER"),
+    (2, "songs", "metadata_country", "TEXT"),
+    (2, "songs", "musical_key", "TEXT"),
+    (2, "songs", "audio_track", "INTEGER"),
+    (2, "songs", "audio_channel", "TEXT"),
+    (2, "songs", "loudness_lufs", "REAL"),
+    (2, "songs", "duration", "INTEGER"),
+    (2, "plays", "semitones", "INTEGER DEFAULT 0"),
+    # singers is created after this; the reference resolves on write.
+    (2, "plays", "singer_id", "INTEGER REFERENCES singers(id)"),
+    # The merge tombstone and the reserved avatar path.
+    (3, "singers", "merged_into", "INTEGER REFERENCES singers(id) ON DELETE CASCADE"),
+    (3, "singers", "avatar_path", "TEXT"),
+    (4, "songs", "lyrics", "TEXT"),
+    (4, "songs", "lyrics_status", "TEXT"),
+    (4, "songs", "lyrics_offset", "REAL DEFAULT 0"),
+    (4, "songs", "lyrics_mode", "TEXT"),
+    (5, "songs", "original_url", "TEXT"),
+    (5, "songs", "chart", "TEXT"),
+    (5, "songs", "chart_status", "TEXT"),
+    (6, "songs", "processing_status", "TEXT"),
+)
+
 _SCHEMA = """
 PRAGMA journal_mode = WAL;
 
@@ -249,53 +276,24 @@ class KaraokeDatabase:
         """Add columns to an existing database, preserving its rows.
 
         The songs table shipped in 1.20.0 as version 1, and CREATE TABLE IF NOT
-        EXISTS is a no-op once it exists, so new columns need ALTER TABLE.
+        EXISTS is a no-op once it exists, so new columns need ALTER TABLE. A
+        column already there is skipped: other PiKaraoke builds sharing the
+        data directory stamp their own versions, so one can report an old
+        version on a table that already has newer columns.
         """
         with self._conn:
-            if from_version < 2:
-                for table, column, coltype in (
-                    ("songs", "suggested_genre", "TEXT"),
-                    ("songs", "suggested_year", "INTEGER"),
-                    ("songs", "suggested_score", "INTEGER"),
-                    ("songs", "metadata_country", "TEXT"),
-                    ("songs", "musical_key", "TEXT"),
-                    ("songs", "audio_track", "INTEGER"),
-                    ("songs", "audio_channel", "TEXT"),
-                    ("songs", "loudness_lufs", "REAL"),
-                    ("songs", "duration", "INTEGER"),
-                    ("plays", "semitones", "INTEGER DEFAULT 0"),
-                    # singers is created after this; the reference resolves on write.
-                    ("plays", "singer_id", "INTEGER REFERENCES singers(id)"),
-                ):
-                    # 1.20.0 stamped version 1 before `plays` existed, so a
-                    # database can report 1 and not have the table. _SCHEMA
-                    # creates it complete straight after this runs.
-                    if not self._table_exists(table):
-                        continue
-                    self._conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {coltype}")
-            if from_version < 3:
-                # The merge tombstone and the reserved avatar path. A v1 database
-                # has no singers table yet; _SCHEMA below creates it complete, so
-                # only a v2 upgrade alters.
-                if self._table_exists("singers"):
-                    self._conn.execute(
-                        "ALTER TABLE singers ADD COLUMN merged_into INTEGER "
-                        "REFERENCES singers(id) ON DELETE CASCADE"
-                    )
-                    self._conn.execute("ALTER TABLE singers ADD COLUMN avatar_path TEXT")
-            if from_version < 4:
-                for column, coltype in (
-                    ("lyrics", "TEXT"),
-                    ("lyrics_status", "TEXT"),
-                    ("lyrics_offset", "REAL DEFAULT 0"),
-                    ("lyrics_mode", "TEXT"),
-                ):
-                    self._conn.execute(f"ALTER TABLE songs ADD COLUMN {column} {coltype}")
-            if from_version < 5:
-                for column in ("original_url", "chart", "chart_status"):
-                    self._conn.execute(f"ALTER TABLE songs ADD COLUMN {column} TEXT")
-            if from_version < 6:
-                self._conn.execute("ALTER TABLE songs ADD COLUMN processing_status TEXT")
+            for version, table, column, coltype in _MIGRATIONS:
+                # 1.20.0 stamped version 1 before `plays` existed, and a v1
+                # database has no singers table: _SCHEMA creates those complete
+                # straight after this runs.
+                if from_version >= version or not self._table_exists(table):
+                    continue
+                if column in self._columns(table):
+                    continue
+                self._conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {coltype}")
+
+    def _columns(self, table: str) -> set[str]:
+        return {row[1] for row in self._conn.execute(f"PRAGMA table_info({table})")}
 
     def _table_exists(self, name: str) -> bool:
         row = self._conn.execute(

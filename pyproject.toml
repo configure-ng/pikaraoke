@@ -38,6 +38,8 @@ dependencies = [
 # Install with the right PyTorch for the graphics card and the beartype
 # override, as the installers do: uv tool install --torch-backend auto
 # --overrides <file with "beartype>=0.22"> "pikaraoke[ai] @ ..."
+# On AMD (ROCm) also override 'triton; sys_platform == "never"': Whisper's
+# NVIDIA triton would overwrite PyTorch's triton-rocm.
 ai = [
   "torch>=2.6",
   "torchcrepe>=0.0.24",

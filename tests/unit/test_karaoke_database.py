@@ -332,6 +332,21 @@ class TestSchemaV3Migration:
             db = KaraokeDatabase(v2_db_path)
             db.close()
 
+    def test_columns_another_build_already_added_are_skipped(self, v2_db_path):
+        # Another PiKaraoke build sharing the data directory can add newer
+        # columns and still stamp version 2.
+        conn = sqlite3.connect(v2_db_path)
+        conn.execute("ALTER TABLE singers ADD COLUMN merged_into INTEGER")
+        conn.execute("ALTER TABLE songs ADD COLUMN lyrics TEXT")
+        conn.commit()
+        conn.close()
+
+        db = KaraokeDatabase(v2_db_path)
+        songs = {r[1] for r in db._conn.execute("PRAGMA table_info(songs)").fetchall()}
+        version = db._conn.execute("PRAGMA user_version").fetchone()[0]
+        db.close()
+        assert {"lyrics", "chart", "processing_status"} <= songs and version == 6
+
     def test_merged_into_references_a_singer(self, v2_db_path):
         db = KaraokeDatabase(v2_db_path)
         dave = db.query("SELECT id FROM singers WHERE name = 'Dave'")[0]["id"]
