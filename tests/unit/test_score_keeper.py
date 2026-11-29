@@ -268,3 +268,52 @@ def test_pitch_goes_to_the_tv_as_it_is_sung(monkeypatch):
     assert len(sung) > 100
     first = [note for t, note in by_mic[2] if note is not None and 0.1 < t < 0.35]
     assert first and abs(np.median(first) - MELODY_NOTES[0]) < 0.3
+
+
+def _live(song):
+    frames = []
+    for message in song.pitches:
+        frames.extend(message["frames"])
+    return frames
+
+
+def test_a_soft_low_note_after_loud_singing_still_shows(monkeypatch):
+    """A baritone dropping to a soft low note: a sixth of the loud level, at 98 Hz."""
+    loud = _tone(67, 2.0, MIC_RATE, harmonics=8)
+    soft = _tone(43, 2.0, MIC_RATE, harmonics=8)
+    voice = np.concatenate(
+        [loud / np.abs(loud).max() * 0.4, soft / np.abs(soft).max() * 0.06, np.zeros(4 * MIC_RATE)]
+    )
+    song = _Song(monkeypatch)
+    song.play(a=voice + RNG.normal(0, 0.002, len(voice)))
+
+    low = [note for t, note in _live(song) if 2.3 < t < 3.8]
+    shown = [note for note in low if note is not None]
+    assert len(shown) > 0.9 * len(low)
+    assert abs(np.median(shown) - 43) < 0.3
+
+
+def test_a_note_is_followed_through_a_rough_patch_but_silence_ends_it(monkeypatch):
+    """A held note with a breathy dip in the middle, then a rest."""
+    note = _tone(57, 2.0, MIC_RATE, harmonics=8)
+    note = note / np.abs(note).max() * 0.3
+    dip = slice(int(0.9 * MIC_RATE), int(1.1 * MIC_RATE))
+    note[dip] = note[dip] * 0.35 + RNG.normal(0, 0.03, dip.stop - dip.start)
+    voice = np.concatenate([note, np.zeros(6 * MIC_RATE)])
+    song = _Song(monkeypatch)
+    song.play(a=voice + RNG.normal(0, 0.002, len(voice)))
+
+    frames = _live(song)
+    held = [n for t, n in frames if 0.2 < t < 1.9]
+    assert all(n is not None and abs(n - 57) < 0.5 for n in held)
+    assert all(n is None for t, n in frames if 2.3 < t < 7.5)
+
+
+def test_an_octave_slip_inside_a_note_is_put_back():
+    track = sk._MicTrack(samplerate=MIC_RATE)
+    frame = _tone(60, 0.05, MIC_RATE)
+    gate = 0.01
+    assert sk._follow(track, frame, MIC_RATE, 1.0, 0.3, 60.0, gate) == 60.0
+    assert sk._follow(track, frame, MIC_RATE, 1.02, 0.3, 72.1, gate) == pytest.approx(60.1)
+    # After a rest, a new note an octave up is the singer's, not a slip.
+    assert sk._follow(track, frame, MIC_RATE, 2.0, 0.3, 72.0, gate) == 72.0

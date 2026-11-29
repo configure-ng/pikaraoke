@@ -66,6 +66,24 @@ _NOTES_OF_FULL_SKILL = 0.7
 # Live pitch for the TV: a mic's recent loudness levels, from which its quiet
 # floor is judged as for scoring.
 _LIVE_LEVELS = 250
+# For the TV, singing need only reach this share of the mic's loud moments
+# (about -20 dB), so soft and low singing shows; the quiet floor still keeps
+# out the room and the speakers.
+_LIVE_GATE_UNDER_LOUD = 0.1
+# A note being sung is followed through frames down to this share of the
+# gate, and with YIN's looser threshold, if they stay near it in pitch...
+_HOLD_LEVEL_SHARE = 0.4
+_HOLD_SEMITONES = 1.5
+# ...as long as the last frame on it was this recent.
+_HOLD_GAP_S = 0.1
+# A frame an octave off the note being sung, for no longer than this many
+# frames running, is YIN slipping an octave, and is moved back onto it; any
+# longer and the singer really did change octave.
+_OCTAVE_SLIP_FRAMES = 3
+
+# Mic audio reaches the scorer this long after it was sung (the capture
+# buffer and its delivery), so frames are placed this much earlier.
+_CAPTURE_DELAY_S = 0.05
 
 # Ahead of the last position report, playback is assumed to run on at most
 # this far; reports come each second, so a stall shows within a beat.
@@ -90,6 +108,12 @@ class _MicTrack:
     positions: list[float] = field(default_factory=list)
     levels: list[float] = field(default_factory=list)
     notes: list[float | None] = field(default_factory=list)
+    # What the TV is shown: the notes judged sung, frame by frame, followed
+    # through soft stretches of a note already begun (see _follow).
+    live: list[float | None] = field(default_factory=list)
+    held_note: float | None = None
+    held_at: float = float("-inf")
+    slips: int = 0
 
 
 @dataclass
@@ -131,6 +155,8 @@ class ScoreKeeper:
         self._melody: MelodyIndex | None = None
         self._mics: dict[str, _MicTrack] = {}
         self._anchor: tuple[float, float] | None = None
+        # Set to a folder to keep each song's raw mic audio, for tuning.
+        self._record_dir = os.environ.get("PIKARAOKE_RECORD_MICS")
         events.on("playback_started", self._on_playback_started)
         events.on("song_ended", lambda *_: self._set_capture(None))
 
@@ -176,36 +202,52 @@ class ScoreKeeper:
             track.pending = track.pending[:0]
             return
 
+        if self._record_dir:
+            self._record(mic, pcm, samplerate, position)
         frame_len = pitch.pitch_frame_length(samplerate)
         hop = int(samplerate * _FRAME_HOP_S)
         samples = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768
         buffered = np.concatenate((track.pending, samples))
-        # Frames end at the newest sample, which is at `position`.
+        # Frames end at the newest sample, sung a moment before `position`.
+        newest = position - _CAPTURE_DELAY_S
         n_frames = max(0, 1 + (len(buffered) - frame_len) // hop)
         first = len(track.notes)
+        live_gate = _gate(np.array(track.levels[-_LIVE_LEVELS:]), _LIVE_GATE_UNDER_LOUD)
         for i in range(n_frames):
             frame = buffered[i * hop : i * hop + frame_len]
-            track.positions.append(position - (len(buffered) - i * hop - frame_len) / samplerate)
-            track.levels.append(float(np.sqrt(np.mean(frame * frame))))
+            at = newest - (len(buffered) - i * hop - frame_len) / samplerate
+            level = float(np.sqrt(np.mean(frame * frame)))
             frequency = pitch.detect_pitch(frame, samplerate)
-            track.notes.append(None if frequency is None else pitch.midi_note(frequency))
+            note = None if frequency is None else pitch.midi_note(frequency)
+            track.positions.append(at)
+            track.levels.append(level)
+            track.notes.append(note)
+            track.live.append(_follow(track, frame, samplerate, at, level, note, live_gate))
         track.pending = buffered[n_frames * hop :]
         if self._on_pitch is not None and n_frames:
             self._send_pitch(mic, track, first)
 
     def _send_pitch(self, mic: str, track: _MicTrack, first: int) -> None:
         """Tell the TV what a mic just sang: [song position, note or None] per frame."""
-        gate = _gate(np.array(track.levels[-_LIVE_LEVELS:]))
         frames = [
-            [
-                round(position, 3),
-                round(float(note), 2) if note is not None and level >= gate else None,
-            ]
-            for position, level, note in zip(
-                track.positions[first:], track.levels[first:], track.notes[first:]
-            )
+            [round(position, 3), None if note is None else round(float(note), 2)]
+            for position, note in zip(track.positions[first:], track.live[first:])
         ]
         self._on_pitch({"mic": self.mic_number(mic), "frames": frames})
+
+    def _record(self, mic: str, pcm: bytes, samplerate: int, position: float) -> None:
+        """Keep a mic's raw audio and the song position of each chunk, for tuning."""
+        try:
+            os.makedirs(self._record_dir, exist_ok=True)
+            name = "".join(c if c.isalnum() else "_" for c in f"{self._playback_id}-{mic}")
+            base = os.path.join(self._record_dir, name)
+            with open(base + ".s16", "ab") as f:
+                f.write(pcm)
+            with open(base + ".txt", "a") as f:
+                f.write(f"{position:.4f} {len(pcm) // 2} {samplerate}\n")
+        except OSError as e:
+            logging.warning(f"Score: cannot record mic audio: {e}")
+            self._record_dir = None
 
     def mic_number(self, mic: str) -> int:
         """Mics are numbered in name order, as on the score screen."""
@@ -321,7 +363,7 @@ class ScoreKeeper:
         return int(round(score)), sung_s
 
 
-def _gate(levels: np.ndarray) -> float:
+def _gate(levels: np.ndarray, under_loud: float = _GATE_UNDER_LOUD) -> float:
     """The level a frame must reach to count as singing on this mic.
 
     Over the mic's quiet floor, but never over a share of its loud moments: a
@@ -330,8 +372,47 @@ def _gate(levels: np.ndarray) -> float:
     if len(levels) == 0:
         return _MIN_LEVEL
     floor = _GATE_OVER_FLOOR * float(np.percentile(levels, _FLOOR_PERCENTILE))
-    loud = _GATE_UNDER_LOUD * float(np.percentile(levels, _LOUD_PERCENTILE))
+    loud = under_loud * float(np.percentile(levels, _LOUD_PERCENTILE))
     return max(_MIN_LEVEL, min(floor, loud))
+
+
+def _follow(
+    track: _MicTrack,
+    frame: np.ndarray,
+    samplerate: int,
+    at: float,
+    level: float,
+    note: float | None,
+    gate: float,
+) -> float | None:
+    """The note to show for one frame, or None: a clear, loud enough note, or
+    the note already being sung carried on through a softer or rougher frame.
+
+    Judging each frame alone breaks a note up wherever it dips: a low note, a
+    soft ending, a breathy vowel. Once a note has begun, a frame near it in
+    pitch counts at a lower level and a looser periodicity, and an octave slip
+    of YIN's is moved back onto it.
+    """
+    held = track.held_note is not None and at - track.held_at <= _HOLD_GAP_S
+    shown = None
+    if note is not None and level >= gate:
+        shown = note
+    elif held and level >= gate * _HOLD_LEVEL_SHARE:
+        loose = pitch.detect_pitch(frame, samplerate, pitch.YIN_HOLD_THRESHOLD)
+        if loose is not None:
+            candidate = pitch.midi_note(loose)
+            folded = fold_octave(candidate, track.held_note)
+            if abs(folded - track.held_note) <= _HOLD_SEMITONES:
+                shown = folded
+    slipped = (
+        shown is not None and held and abs(abs(shown - track.held_note) - 12) <= _HOLD_SEMITONES
+    )
+    track.slips = track.slips + 1 if slipped else 0
+    if slipped and track.slips <= _OCTAVE_SLIP_FRAMES:
+        shown = fold_octave(shown, track.held_note)
+    if shown is not None:
+        track.held_note, track.held_at = shown, at
+    return shown
 
 
 def decode_audio(file_path: str) -> np.ndarray | None:

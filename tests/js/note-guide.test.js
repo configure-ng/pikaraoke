@@ -58,6 +58,50 @@ describe("placing a sung note", () => {
   });
 });
 
+describe("drawing a mic's pitch", () => {
+  const { guideTrailSegments, guideHitSpans } = loadGuide();
+
+  it("bridges a short silence but breaks the line at a breath", () => {
+    const trail = [[1.0, 60], [1.02, 60], [1.04, null], [1.1, 60], [1.6, 62], [1.62, 62]];
+    const segments = guideTrailSegments(trail, 0, 2);
+    expect(segments.map((s) => s.map(([t]) => t))).toEqual([[1.0, 1.02, 1.1], [1.6, 1.62]]);
+  });
+
+  it("smooths over a single wrong frame", () => {
+    const trail = [[1.0, 60], [1.02, 72], [1.04, 60.2], [1.06, 60.1]];
+    const [points] = guideTrailSegments(trail, 0, 2);
+    expect(points[1][1]).toBe(60.2);
+  });
+
+  it("keeps only what is on screen", () => {
+    const trail = [[0.5, 60], [1.5, 61], [3, 62]];
+    expect(guideTrailSegments(trail, 1, 2)).toEqual([[[1.5, 61]]]);
+  });
+
+  it("finds the pitch at a moment, bridging a short silence", () => {
+    const { guidePitchAt } = loadGuide();
+    const trail = [[1.0, 60], [1.02, 62], [1.04, null], [1.1, 64], [1.6, 67]];
+    expect(guidePitchAt(trail, 1.01)).toBeCloseTo(61);
+    expect(guidePitchAt(trail, 1.07)).toBeCloseTo(63.25);
+    expect(guidePitchAt(trail, 1.13)).toBe(64);
+    expect(guidePitchAt(trail, 1.35)).toBeNull();
+    expect(guidePitchAt([], 1)).toBeNull();
+  });
+
+  it("draws far enough behind now for late frames to have arrived", () => {
+    const { guideLagFor } = loadGuide();
+    const delays = Array.from({ length: 20 }, (_, i) => 0.05 + (i % 10) * 0.01);
+    expect(guideLagFor(delays)).toBeCloseTo(0.14 + 0.03);
+    expect(guideLagFor([])).toBeCloseTo(0.03);
+    expect(guideLagFor([5])).toBe(1);
+  });
+
+  it("fills a bar's hits as stretches", () => {
+    expect(guideHitSpans([1.04, 1.0, 1.02, 1.5])).toEqual([[1.0, 1.04], [1.5, 1.5]]);
+    expect(guideHitSpans([])).toEqual([]);
+  });
+});
+
 describe("the lyrics wipe", () => {
   const { guideLineProgress } = loadGuide();
 
@@ -105,11 +149,24 @@ describe("the guide", () => {
   });
 
   it("without a chart, shows only while someone sings", () => {
+    window.requestAnimationFrame = () => {};
+    NoteGuide.start(document.createElement("canvas"), () => 5.02);
     NoteGuide.update(playing({ now_playing_url: "/stream/other", now_playing_chart: "missing" }));
     expect(NoteGuide.visible(5)).toBe(false);
     NoteGuide.onPitch({ mic: 1, frames: [[5, 60.1], [5.02, null]] });
     expect(NoteGuide.visible(5.5)).toBe(true);
     expect(NoteGuide.visible(10)).toBe(false);
+  });
+
+  it("keeps each pitch frame at the time it was sung, however late it arrives", async () => {
+    window.requestAnimationFrame = () => {};
+    // The frame was sung at 12.25 but reaches the TV at 12.6.
+    NoteGuide.start(document.createElement("canvas"), () => 12.6);
+    NoteGuide.onPitch({ mic: 1, frames: [[12.25, 60]] });
+    NoteGuide.update(playing({ now_playing_url: "/stream/other", now_playing_chart: "missing" }));
+    NoteGuide.onPitch({ mic: 1, frames: [[12.25, 60]] });
+    expect(NoteGuide.visible(12.25 + 2.9)).toBe(true);
+    expect(NoteGuide.visible(12.25 + 3.1)).toBe(false);
   });
 
   it("forgets the chart when the song changes", () => {

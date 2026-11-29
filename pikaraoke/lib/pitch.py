@@ -22,6 +22,9 @@ MIN_VOICE_HZ = 70.0
 MAX_VOICE_HZ = 1100.0
 # YIN aperiodicity at or under which a frame counts as a sung note.
 _YIN_THRESHOLD = 0.2
+# A looser one, for frames carrying on a note already being sung: a soft,
+# low or breathy stretch of a note that has clearly begun.
+YIN_HOLD_THRESHOLD = 0.4
 
 # How far, in semitones, a sung note may stray and still count as on the note.
 _PITCH_TOLERANCE = 0.4
@@ -74,10 +77,14 @@ def _contrast(chroma: np.ndarray) -> np.ndarray:
     return standout / peak if peak > 0 else standout
 
 
-def detect_pitch(frame: np.ndarray, samplerate: int) -> float | None:
+def detect_pitch(
+    frame: np.ndarray, samplerate: int, threshold: float = _YIN_THRESHOLD
+) -> float | None:
     """Fundamental frequency of a sung frame in Hz (YIN), or None if unpitched.
 
-    The frame must span at least pitch_frame_length(samplerate) samples.
+    The frame must span at least pitch_frame_length(samplerate) samples. A
+    higher threshold also accepts rougher, breathier or quieter frames, at
+    more risk of taking noise for a note.
     """
     max_lag = int(samplerate / MIN_VOICE_HZ)
     min_lag = int(samplerate / MAX_VOICE_HZ)
@@ -100,7 +107,7 @@ def detect_pitch(frame: np.ndarray, samplerate: int) -> float | None:
     cmnd = np.ones(max_lag + 1)
     np.divide(diff[1:] * lags[1:], running, out=cmnd[1:], where=running > 0)
 
-    below = np.nonzero(cmnd[min_lag:] < _YIN_THRESHOLD)[0]
+    below = np.nonzero(cmnd[min_lag:] < threshold)[0]
     if len(below) == 0:
         return None
     tau = min_lag + below[0]
