@@ -35,11 +35,13 @@ dependencies = [
 [project.optional-dependencies]
 # The AI add-on (see pikaraoke/pipeline): makes karaoke tracks and note
 # charts. Several gigabytes of PyTorch, so not installed unless asked for.
-# Install with the right PyTorch for the graphics card and the beartype
-# override, as the installers do: uv tool install --torch-backend auto
-# --overrides <file with "beartype>=0.22"> "pikaraoke[ai] @ ..."
-# On AMD (ROCm) also override 'triton; sys_platform == "never"': Whisper's
-# NVIDIA triton would overwrite PyTorch's triton-rocm.
+# From a checkout, pick the graphics card with an extra, the same one every
+# time or uv swaps PyTorch back:
+#   uv run --extra cuda pikaraoke   NVIDIA
+#   uv run --extra rocm pikaraoke   AMD Radeon, Linux
+#   uv run --extra ai pikaraoke     no graphics card (or PyPI's PyTorch)
+# The installers use "ai" with uv's --torch-backend instead, and override
+# beartype>=0.22, and on AMD 'triton; sys_platform == "never"'.
 ai = [
   "torch>=2.6",
   "torchcrepe>=0.0.24",
@@ -47,6 +49,15 @@ ai = [
   "onnxruntime>=1.20",
   "audioread>=3.0",
   "stable-ts>=2.19",
+]
+cuda = ["pikaraoke[ai]", "torch", "torchaudio", "torchvision"]
+rocm = [
+  "pikaraoke[ai]",
+  "torch",
+  "torchaudio",
+  "torchvision",
+  # PyTorch for ROCm needs it, and it is only on the ROCm index.
+  "triton-rocm; sys_platform == 'linux'",
 ]
 dev = [
   "pre-commit>=3.7.1",
@@ -114,5 +125,41 @@ omit = [
 ]
 
 [tool.uv]
-# audio-separator pins beartype below 0.19, which fails on Python 3.14.
-override-dependencies = ["beartype>=0.22"]
+override-dependencies = [
+  # audio-separator pins beartype below 0.19, which fails on Python 3.14.
+  "beartype>=0.22",
+  # Whisper asks for NVIDIA's triton, whose files would overwrite those of
+  # triton-rocm, which ROCm PyTorch needs. An override cannot be limited to
+  # one extra, so NVIDIA goes without: only torch.compile needs it, and
+  # Whisper falls back to its plain kernels.
+  "triton; sys_platform == 'never'",
+]
+conflicts = [[{ extra = "cuda" }, { extra = "rocm" }]]
+
+# PyTorch by graphics card. Linux's PyPI PyTorch already has CUDA; Windows'
+# is CPU-only, so NVIDIA on Windows takes it from the CUDA index. ROCm
+# PyTorch calls the GPU "cuda", so nothing downstream changes.
+[[tool.uv.index]]
+name = "pytorch-cuda"
+url = "https://download.pytorch.org/whl/cu130"
+explicit = true
+
+[[tool.uv.index]]
+name = "pytorch-rocm"
+url = "https://download.pytorch.org/whl/rocm7.2"
+explicit = true
+
+[tool.uv.sources]
+torch = [
+  { index = "pytorch-rocm", extra = "rocm", marker = "sys_platform == 'linux'" },
+  { index = "pytorch-cuda", extra = "cuda", marker = "sys_platform == 'win32'" },
+]
+torchaudio = [
+  { index = "pytorch-rocm", extra = "rocm", marker = "sys_platform == 'linux'" },
+  { index = "pytorch-cuda", extra = "cuda", marker = "sys_platform == 'win32'" },
+]
+torchvision = [
+  { index = "pytorch-rocm", extra = "rocm", marker = "sys_platform == 'linux'" },
+  { index = "pytorch-cuda", extra = "cuda", marker = "sys_platform == 'win32'" },
+]
+triton-rocm = [{ index = "pytorch-rocm", extra = "rocm", marker = "sys_platform == 'linux'" }]

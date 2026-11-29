@@ -42,6 +42,16 @@ Pikaraoke uses [uv](https://github.com/astral-sh/uv) for dependency management a
 uv run pikaraoke
 ```
 
+To work on karaoke tracks and note charts, add the AI add-on with the PyTorch for your graphics card:
+
+```
+uv run --extra cuda pikaraoke   # NVIDIA
+uv run --extra rocm pikaraoke   # AMD Radeon, Linux
+uv run --extra ai pikaraoke     # no graphics card
+```
+
+Use the same extra every time, including for `uv run pytest`: `uv run` without it takes the add-on back out. `uv run --no-sync pikaraoke` runs whatever is installed.
+
 ## Writing the change
 
 ### Code expectations
