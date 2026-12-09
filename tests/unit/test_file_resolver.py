@@ -2,7 +2,7 @@
 
 import os
 import zipfile
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 
@@ -12,44 +12,9 @@ from pikaraoke.lib.file_resolver import (
     delete_stream_files,
     delete_tmp_dir,
     get_tmp_dir,
-    is_cdg_file,
     is_transcoding_required,
     string_to_hash,
 )
-
-
-class TestIsCdgFile:
-    """Tests for the is_cdg_file function."""
-
-    def test_zip_file_is_cdg(self):
-        """Test that .zip files are identified as CDG."""
-        assert is_cdg_file("/songs/karaoke.zip") is True
-
-    def test_mp3_file_is_cdg(self):
-        """Test that .mp3 files are identified as CDG."""
-        assert is_cdg_file("/songs/karaoke.mp3") is True
-
-    def test_mp4_file_is_not_cdg(self):
-        """Test that .mp4 files are not CDG."""
-        assert is_cdg_file("/songs/video.mp4") is False
-
-    def test_webm_file_is_not_cdg(self):
-        """Test that .webm files are not CDG."""
-        assert is_cdg_file("/songs/video.webm") is False
-
-    def test_mkv_file_is_not_cdg(self):
-        """Test that .mkv files are not CDG."""
-        assert is_cdg_file("/songs/video.mkv") is False
-
-    def test_case_insensitive_zip(self):
-        """Test that ZIP detection is case insensitive."""
-        assert is_cdg_file("/songs/karaoke.ZIP") is True
-        assert is_cdg_file("/songs/karaoke.Zip") is True
-
-    def test_case_insensitive_mp3(self):
-        """Test that MP3 detection is case insensitive."""
-        assert is_cdg_file("/songs/karaoke.MP3") is True
-        assert is_cdg_file("/songs/karaoke.Mp3") is True
 
 
 class TestIsTranscodingRequired:

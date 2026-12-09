@@ -212,33 +212,6 @@ def match_words_to_lines_joint_with_stats(
     return line_objects, stats
 
 
-def match_words_to_lines_joint(
-    align_words: list[dict],
-    transcribe_words: list[dict],
-    lines: list[str],
-    align_lines: list[str],
-    *,
-    alpha: float = 2.0,
-    margin_s: float = 0.3,
-    max_edit_ratio: float = 0.75,
-    lookahead: int = 3,
-    anchor_fallback: bool = True,
-) -> list[dict]:
-    """Thin wrapper that drops the stats. See ``..._with_stats``."""
-    line_objects, _ = match_words_to_lines_joint_with_stats(
-        align_words,
-        transcribe_words,
-        lines,
-        align_lines,
-        alpha=alpha,
-        margin_s=margin_s,
-        max_edit_ratio=max_edit_ratio,
-        lookahead=lookahead,
-        anchor_fallback=anchor_fallback,
-    )
-    return line_objects
-
-
 # ---------------------------------------------------------------------------
 # Tokenisation + align-time ranges
 # ---------------------------------------------------------------------------

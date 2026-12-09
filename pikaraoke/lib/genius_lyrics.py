@@ -1,4 +1,4 @@
-"""Lyric line parsing, per-line normalization, and Genius query cleaner.
+"""Lyric line parsing, and per-line normalization.
 
 ``parse_lyric_lines`` splits raw Genius lyrics text into per-line dicts,
 producing a display ``text`` (parens preserved) and an ``align_text``
@@ -8,8 +8,8 @@ backing vocals or call-and-response, not stage directions, so stripping
 their contents was hiding real audible tokens from the matcher.
 
 ``normalize_lyric_line`` and ``clean_srt_line`` are per-line cleanups
-shared by the txt and srt loaders in
-:mod:`pikaraoke.pipeline.stages.lyric_align`. Both strip HTML tags,
+shared by the lyric sheets
+(:mod:`pikaraoke.pipeline.stages.lyric_source`) and captions. Both strip HTML tags,
 musical-note glyphs, ``[stage directions]``, and SRT's 2-line wraps;
 ``clean_srt_line`` additionally drops paren-stage-directions like
 ``(gentle music)`` since SRT parens are noise (unlike Genius parens).
@@ -18,17 +18,11 @@ Speaker diarization from bracket headers was removed: Genius lyrics are
 now fetched with ``remove_section_headers=True``, so no header parsing
 is required upstream. Any stray bracket-only lines that still slip
 through are silently skipped here.
-
-Also contains :func:`clean_genius_query` — a light query cleaner for the
-``/lyrics_search`` route that preserves parenthetical and bracketed
-content, unlike :func:`regex_tidy` which strips it.
 """
 
 from __future__ import annotations
 
 import re
-
-from pikaraoke.lib.metadata_parser import EMOJI_PATTERN, NOISE_PATTERN
 
 _HEADER_RE = re.compile(r"^\s*\[[^\]]*\]\s*$")
 
@@ -102,22 +96,3 @@ def parse_lyric_lines(lyrics_text: str) -> list[dict]:
         align_text = " ".join(display.replace("(", "").replace(")", "").split())
         result.append({"text": display, "align_text": align_text})
     return result
-
-
-def clean_genius_query(query: str) -> str:
-    """Light-clean a Genius search query, preserving parenthetical content.
-
-    Unlike :func:`regex_tidy` (which strips parenthetical content and can
-    mangle titles like ``"(I Can't Help) Falling In Love"``), this function
-    only strips emoji and YouTube noise words — it preserves all
-    parenthetical and bracketed content so the Genius API can match the
-    full title.
-
-    Reuses ``EMOJI_PATTERN`` and ``NOISE_PATTERN`` from
-    :mod:`pikaraoke.lib.metadata_parser`.
-    """
-    cleaned = EMOJI_PATTERN.sub("", query)
-    cleaned = cleaned.replace("_", " ")
-    cleaned = NOISE_PATTERN.sub("", cleaned)
-    cleaned = re.sub(r"\s+", " ", cleaned).strip()
-    return cleaned

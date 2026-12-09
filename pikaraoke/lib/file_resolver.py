@@ -9,7 +9,6 @@ import zipfile
 from sys import maxsize
 
 from pikaraoke.lib.ffmpeg import get_media_duration
-from pikaraoke.lib.get_platform import get_platform
 from pikaraoke.lib.mcg import decode_mcg
 
 
@@ -84,19 +83,6 @@ def string_to_hash(s: str) -> int:
         Positive integer hash value.
     """
     return hash(s) % ((maxsize + 1) * 2)
-
-
-def is_cdg_file(file_path: str) -> bool:
-    """Check if a file is a CDG karaoke file (zip, or mp3 with cdg or mcg).
-
-    Args:
-        file_path: Path to the file.
-
-    Returns:
-        True if the file is a CDG-related format.
-    """
-    file_extension = os.path.splitext(file_path)[1].casefold()
-    return file_extension == ".zip" or file_extension == ".mp3"
 
 
 def is_transcoding_required(file_path: str) -> bool:

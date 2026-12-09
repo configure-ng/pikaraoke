@@ -626,12 +626,6 @@ class KaraokeDatabase:
     # Maintenance
     # ------------------------------------------------------------------
 
-    def check_integrity(self) -> tuple[bool, str]:
-        """Run PRAGMA integrity_check. Returns (ok, message)."""
-        with self._lock:
-            result = self._conn.execute("PRAGMA integrity_check").fetchone()[0]
-            return result == "ok", result
-
     def close(self) -> None:
         """Close the database connection."""
         with self._lock:

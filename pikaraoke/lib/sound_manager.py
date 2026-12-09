@@ -348,11 +348,6 @@ class SoundManager:
         """Return latency and echo-cancel state from a single settings load."""
         return _extract_mic_settings_state(self.load_settings())
 
-    def get_latency_ms(self) -> int:
-        """Get the configured mic loopback latency in milliseconds."""
-        settings = self.load_settings()
-        return int(settings.get("_latency_ms", _DEFAULT_LATENCY_MS))
-
     def set_latency_ms(self, latency_ms: int) -> dict:
         """Set mic loopback latency and restart active mics to apply it.
 

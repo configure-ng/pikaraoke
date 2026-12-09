@@ -1,8 +1,9 @@
 """Unit tests for youtube_dl module."""
 
+import json
 import subprocess
 import sys
-from unittest.mock import MagicMock, PropertyMock, patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 import requests
@@ -13,8 +14,11 @@ from pikaraoke.lib.youtube_dl import (
     POSTPROCESS_PREFIX,
     PROGRESS_PREFIX,
     SIZE_PREFIX,
+    CaptionsUnavailable,
     _serves_bytes,
     build_ytdl_download_command,
+    download_auto_captions,
+    download_captions,
     get_stream_url,
     get_youtube_id_from_url,
     get_youtubedl_version,
@@ -567,3 +571,40 @@ def test_automatic_captions_become_one_cue_a_line():
     }
 
     assert _srt_from_json3(captions) == "1\n00:00:01,000 --> 00:00:03,000\nWe're no\n\n"
+
+
+class TestFetchCaptions:
+    """No captions is an answer; not being able to ask is not."""
+
+    @pytest.fixture
+    def ytdlp(self, tmp_path):
+        with patch("pikaraoke.lib.youtube_dl.subprocess.run") as run:
+            run.return_value = MagicMock(returncode=0, stderr=b"")
+            yield run
+
+    def test_captions_found_are_returned(self, ytdlp, tmp_path):
+        (tmp_path / "captions.en.srt").write_text("x")
+
+        assert download_captions("url", "en", str(tmp_path)) == str(tmp_path / "captions.en.srt")
+
+    def test_a_video_without_any_has_none(self, ytdlp, tmp_path):
+        assert download_captions("url", "en", str(tmp_path)) is None
+
+    def test_a_refusal_is_not_taken_for_none(self, ytdlp, tmp_path):
+        ytdlp.return_value.returncode = 1
+        with pytest.raises(CaptionsUnavailable):
+            download_captions("url", "en", str(tmp_path))
+
+    def test_nor_is_a_timeout(self, ytdlp, tmp_path):
+        ytdlp.side_effect = subprocess.TimeoutExpired("yt-dlp", 60)
+        with pytest.raises(CaptionsUnavailable):
+            download_auto_captions("url", str(tmp_path))
+
+    def test_automatic_captions_are_made_an_srt(self, ytdlp, tmp_path):
+        events = [{"tStartMs": 1000, "dDurationMs": 2000, "segs": [{"utf8": "Hello"}]}]
+        (tmp_path / "captions.en-orig.json3").write_text(json.dumps({"events": events}))
+
+        path = download_auto_captions("url", str(tmp_path))
+
+        with open(path, encoding="utf-8") as f:
+            assert "00:00:01,000 --> 00:00:03,000\nHello" in f.read()

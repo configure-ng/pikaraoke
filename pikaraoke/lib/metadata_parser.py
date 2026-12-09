@@ -577,7 +577,7 @@ def get_best_result(
 # ---------------------------------------------------------------------------
 
 
-def _lastfm_track_search(cleaned_query: str, limit: int | None = None) -> list[dict] | object:
+def _lastfm_track_search(cleaned_query: str) -> list[dict] | object:
     """Call Last.fm track.search with rate limiting and retry on rate limit errors.
 
     Returns track list on success, empty list on definitive failure (no results,
@@ -592,8 +592,6 @@ def _lastfm_track_search(cleaned_query: str, limit: int | None = None) -> list[d
         "api_key": LASTFM_API_KEY,
         "format": "json",
     }
-    if limit is not None:
-        params["limit"] = str(limit)
 
     import requests
 
@@ -878,18 +876,6 @@ def has_youtube_id(filename: str) -> bool:
 def has_artist_title_separator(name: str) -> bool:
     """Check if a cleaned name contains an artist-title separator (' - ')."""
     return " - " in name
-
-
-def search_lastfm_tracks(query: str, limit: int | None = None) -> list[dict]:
-    """Search Last.fm for tracks matching a query.
-
-    Returns a list of {"name": ..., "artist": ...} dicts, or [] on failure.
-    """
-    cleaned = clean_search_query(query)
-    results = _lastfm_track_search(cleaned, limit=limit)
-    if not isinstance(results, list):
-        return []
-    return [{"name": r.get("name", ""), "artist": r.get("artist", "")} for r in results]
 
 
 def get_song_correct_name(

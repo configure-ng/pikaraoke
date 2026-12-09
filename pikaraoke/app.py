@@ -32,10 +32,9 @@ from pikaraoke.lib.browser import Browser
 from pikaraoke.lib.current_app import favourite_paths, get_karaoke_instance, is_admin
 from pikaraoke.lib.ffmpeg import is_ffmpeg_installed
 from pikaraoke.lib.file_resolver import delete_tmp_dir
-from pikaraoke.lib.get_platform import get_platform, has_js_runtime, is_windows
+from pikaraoke.lib.get_platform import get_platform, has_js_runtime
 from pikaraoke.lib.login_throttle import LoginThrottle
 from pikaraoke.lib.singer_manager import SINGER_NAME_MAX_LENGTH
-from pikaraoke.lib.song_manager import SongManager
 from pikaraoke.lib.url_prefix import BasePathMiddleware
 from pikaraoke.lib.youtube_dl import upgrade_youtubedl
 from pikaraoke.routes import API_BLUEPRINTS, INTERNAL_BLUEPRINTS

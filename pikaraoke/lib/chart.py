@@ -36,9 +36,6 @@ _SMOOTH_S = 0.07
 # Adjacent notes at the same pitch this close together are one held note.
 _MERGE_GAP_S = 0.08
 
-# A sung note within this of the chart's, in semitones, hits it.
-HIT_TOLERANCE = 1.0
-
 
 @dataclass
 class Note:
@@ -190,6 +187,3 @@ class MelodyIndex:
 
     def length(self, i: int) -> float:
         return float(self._ends[i] - self._starts[i])
-
-    def total_length(self) -> float:
-        return float(np.sum(self._ends - self._starts))

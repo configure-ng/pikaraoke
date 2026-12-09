@@ -16,7 +16,6 @@ from pikaraoke.lib.metadata_parser import (
     regex_tidy,
     sanitize_filename,
     score_result,
-    search_lastfm_tracks,
     youtube_id_suffix,
 )
 
@@ -877,43 +876,6 @@ class TestHasArtistTitleSeparator:
 
     def test_dash_without_spaces(self):
         assert has_artist_title_separator("Artist-Title") is False
-
-
-class TestSearchLastfmTracks:
-    """Tests for the search_lastfm_tracks function."""
-
-    @patch("requests.get")
-    def test_returns_formatted_results(self, mock_get):
-        mock_get.return_value.status_code = 200
-        mock_get.return_value.json.return_value = {
-            "results": {
-                "trackmatches": {
-                    "track": [
-                        {"name": "Song", "artist": "Artist", "extra": "ignored"},
-                    ]
-                }
-            }
-        }
-        results = search_lastfm_tracks("Artist - Song")
-        assert results == [{"name": "Song", "artist": "Artist"}]
-
-    @patch("pikaraoke.lib.metadata_parser.time.sleep")
-    @patch("requests.get")
-    def test_returns_empty_on_rate_limit(self, mock_get, mock_sleep):
-        rate_limit_resp = MagicMock(status_code=200)
-        rate_limit_resp.json.return_value = RATE_LIMIT_RESPONSE
-        mock_get.return_value = rate_limit_resp
-
-        results = search_lastfm_tracks("Artist - Song")
-        assert results == []
-
-    @patch("requests.get")
-    def test_passes_limit_param(self, mock_get):
-        mock_get.return_value.status_code = 200
-        mock_get.return_value.json.return_value = {"results": {"trackmatches": {"track": []}}}
-        search_lastfm_tracks("Artist - Song", limit=3)
-        params = mock_get.call_args[1]["params"]
-        assert params["limit"] == "3"
 
 
 class TestGetSongCorrectName:

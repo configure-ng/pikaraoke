@@ -746,13 +746,6 @@ class TestApplyScanDiff:
         assert set(db.get_all_song_paths()) == {"/songs/a.mp4", "/songs/b.mp4", "/songs/c.mp4"}
 
 
-class TestIntegrityCheck:
-    def test_ok_on_fresh_db(self, db):
-        ok, msg = db.check_integrity()
-        assert ok is True
-        assert msg == "ok"
-
-
 class TestUnicodeFilenames:
     def test_unicode_path_stored_and_retrieved(self, db):
         path = "/songs/Céline Dion - My Heart---abc1234567x.mp4"
