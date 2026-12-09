@@ -25,7 +25,7 @@ from gevent import get_hub, spawn
 from pikaraoke.lib import japanese, pitch
 from pikaraoke.lib.events import EventSystem
 from pikaraoke.lib.karaoke_database import KaraokeDatabase
-from pikaraoke.lib.lrclib import parse_lrc, search_lrclib
+from pikaraoke.lib.lrclib import get_entry, parse_lrc, search_lrclib
 from pikaraoke.lib.metadata_parser import normalize_for_comparison
 from pikaraoke.lib.score_keeper import decode_audio
 from pikaraoke.lib.youtube_dl import download_audio, get_search_results
@@ -235,10 +235,19 @@ def locate_original(
 
 
 def find_lyrics(
-    song_path: str, query: str, duration: float | None, run: Callable = lambda f, *args: f(*args)
+    song_path: str,
+    query: str,
+    duration: float | None,
+    run: Callable = lambda f, *args: f(*args),
+    lrclib_id: int | None = None,
 ) -> Found | None:
-    """Look a song up and line its lyrics up with the video; None if not found."""
-    entry = pick_entry(search_lrclib(query), query, duration)
+    """Look a song up and line its lyrics up with the video; None if not found.
+
+    The LRCLIB entry someone picked is taken over the search's best match.
+    """
+    entry = get_entry(lrclib_id) if lrclib_id is not None else None
+    if entry is None:
+        entry = pick_entry(search_lrclib(query), query, duration)
     if entry is None:
         logging.info(f"Lyrics: none found for {query!r}")
         return None
@@ -308,6 +317,7 @@ class LyricsManager:
         self._spawn = spawn
         self._run = run
         self._pending: list[str] = []
+        self._picked: dict[str, int] = {}
         self._searching: str | None = None
         self._working = False
         events.on("playback_started", self._on_playback_started)
@@ -333,6 +343,11 @@ class LyricsManager:
             self._working = True
             self._spawn(self._work)
 
+    def pick(self, song_path: str, lrclib_id: int) -> None:
+        """Have a song's next lookup take this LRCLIB entry, whatever it had before."""
+        self._picked[song_path] = lrclib_id
+        self._db.forget_lyrics(song_path)
+
     def _work(self) -> None:
         try:
             while self._pending:
@@ -357,8 +372,13 @@ class LyricsManager:
         row = self._db.get_lyrics(song_path)
         if row is None:
             return
+        picked = self._picked.pop(song_path, None)
         found = self._find(
-            song_path, self._get_query(song_path, row), self._get_duration(song_path), self._run
+            song_path,
+            self._get_query(song_path, row),
+            self._get_duration(song_path),
+            self._run,
+            picked,
         )
         if found is None:
             self._db.set_lyrics(song_path, None)
@@ -366,6 +386,10 @@ class LyricsManager:
             self._db.set_lyrics(song_path, found.lyrics, found.offset)
             if found.original:
                 self._db.set_original(song_path, found.original, found.offset)
+            if picked is not None:
+                # Picked to be sung from, even if the song turns out to have no
+                # vocals for the pipeline to time them to.
+                self._db.set_lyrics_display(song_path, "on", found.offset)
 
     def _changed(self, song_path: str) -> None:
         if song_path == self._get_now_playing():

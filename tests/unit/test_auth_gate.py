@@ -40,6 +40,7 @@ EXPECTED_PUBLIC_ENDPOINTS = {
     "search.search",
     "search_api.download",
     "search_api.preview",
+    "search_api.search_lyrics",
     "sessions.history",
     "sessions.rankings",
     "sessions_api.get_plays",

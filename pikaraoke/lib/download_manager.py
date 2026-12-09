@@ -229,6 +229,7 @@ class DownloadManager:
             user=entry["user"],
             title=entry["title"],
             karaoke=entry["karaoke"],
+            lyrics_choice=entry["lyrics_choice"],
         )
         return True
 
@@ -239,6 +240,7 @@ class DownloadManager:
         user: str = "Pikaraoke",
         title: str | None = None,
         karaoke: bool = False,
+        lyrics_choice: dict | None = None,
     ) -> None:
         """Queue a video for download.
 
@@ -250,6 +252,7 @@ class DownloadManager:
             user: Username to attribute the download to.
             title: Display title (defaults to URL if not provided).
             karaoke: Make the song karaoke once downloaded, rather than play it as is.
+            lyrics_choice: Where a karaoke song's lyrics come from (see StageContext).
         """
         from flask_babel import _
 
@@ -285,6 +288,7 @@ class DownloadManager:
             "title": title,
             "display_title": displayed_title,
             "karaoke": karaoke,
+            "lyrics_choice": lyrics_choice,
             "attempts": 0,
         }
 
@@ -503,6 +507,7 @@ class DownloadManager:
                     "user": user,
                     "enqueue": enqueue,
                     "karaoke": request["karaoke"],
+                    "lyrics_choice": request["lyrics_choice"],
                     "error": _summarise_ytdl_failure(output),
                 }
             )
@@ -534,7 +539,13 @@ class DownloadManager:
                     logging.warning("No video ID available to find downloaded song")
 
             if song_path:
-                self._events.emit("song_downloaded", song_path, video_id, request["karaoke"])
+                self._events.emit(
+                    "song_downloaded",
+                    song_path,
+                    video_id,
+                    request["karaoke"],
+                    request["lyrics_choice"],
+                )
             else:
                 logging.warning(
                     f"Could not find downloaded song in {self._download_path} matching ID: {video_id}"

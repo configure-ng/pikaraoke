@@ -8,6 +8,7 @@ from flask_smorest import Blueprint
 
 from pikaraoke.lib.auth import public
 from pikaraoke.lib.current_app import get_karaoke_instance, get_site_name
+from pikaraoke.lib.metadata_parser import regex_tidy
 from pikaraoke.lib.youtube_dl import get_search_results
 
 _ = flask_babel.gettext
@@ -48,6 +49,8 @@ def search():
         search_results=search_results,
         search_string=search_string,
         library_matches=library_matches,
+        # What the lyrics search starts from: the video title less its noise.
+        song_name=regex_tidy,
         # Downloads are offered made karaoke only with the AI add-on.
         karaoke_available=k.processing_manager.available,
     )

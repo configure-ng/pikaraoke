@@ -216,8 +216,9 @@ class _Room:
         )
         self.found = default if found is None else found
 
-        def find(path, query, duration, run):
+        def find(path, query, duration, run, lrclib_id):
             self.lookups.append((path, query))
+            self.picked = lrclib_id
             return self.found or None
 
         self.spawned = []
@@ -365,3 +366,25 @@ class TestNextInLine:
 
         pending = ["a", "b"]
         assert next_in_line(pending, None, lambda song: None) == "a"
+
+
+def test_a_picked_entry_is_taken_over_the_search(monkeypatch):
+    monkeypatch.setattr(lyrics, "get_entry", lambda i: _entry("Picked", lrc="[00:01.00]picked"))
+    monkeypatch.setattr(lyrics, "measure_offset", lambda *args: None)
+
+    found = lyrics.find_lyrics(SONG, "q", None, lrclib_id=7)
+
+    assert json.loads(found.lyrics)["lines"][0]["text"] == "picked"
+
+
+def test_a_picked_entry_replaces_old_lyrics_and_is_shown(tmp_path):
+    room = _Room(tmp_path)
+    room.db.set_lyrics(SONG, None)
+
+    room.manager.pick(SONG, 7)
+    room.manager.request(SONG)
+    room.run_lookups()
+
+    assert room.picked == 7
+    assert room.manager.state(SONG)["mode"] == "on"
+    assert room.manager.state(SONG)["offset"] == 7.5

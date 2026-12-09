@@ -31,6 +31,7 @@ def make_request(
         "title": title,
         "display_title": title or url,
         "karaoke": karaoke,
+        "lyrics_choice": None,
         "attempts": 0,
     }
 
@@ -200,7 +201,8 @@ class TestDownloadManagerExecuteDownload:
         events.on("notification", lambda msg, *args: notifications.append(msg))
         downloaded = []
         events.on(
-            "song_downloaded", lambda path, video_id, karaoke: downloaded.append((path, video_id))
+            "song_downloaded",
+            lambda path, video_id, karaoke, lyrics: downloaded.append((path, video_id)),
         )
 
         mock_build_cmd.return_value = ["yt-dlp", "-o", "/songs/", "url"]
@@ -230,7 +232,9 @@ class TestDownloadManagerExecuteDownload:
         self, mock_build_cmd, mock_popen, mock_gettext, download_manager, song_manager, events
     ):
         downloaded = []
-        events.on("song_downloaded", lambda path, video_id, karaoke: downloaded.append(karaoke))
+        events.on(
+            "song_downloaded", lambda path, video_id, karaoke, lyrics: downloaded.append(karaoke)
+        )
         mock_build_cmd.return_value = ["yt-dlp", "url"]
         mock_process = MagicMock()
         mock_process.stdout.readline.side_effect = [""]
@@ -251,7 +255,8 @@ class TestDownloadManagerExecuteDownload:
         """The path yt-dlp prints is used directly, without scanning by id."""
         downloaded = []
         events.on(
-            "song_downloaded", lambda path, video_id, karaoke: downloaded.append((path, video_id))
+            "song_downloaded",
+            lambda path, video_id, karaoke, lyrics: downloaded.append((path, video_id)),
         )
 
         mock_build_cmd.return_value = ["yt-dlp", "url"]
@@ -529,6 +534,7 @@ class TestDownloadManagerRetry:
                 "user": "TestUser",
                 "enqueue": True,
                 "karaoke": True,
+                "lyrics_choice": {"source": "captions"},
                 "error": "HTTP Error 403: Forbidden",
             }
         ]
@@ -540,6 +546,7 @@ class TestDownloadManagerRetry:
         assert request["video_url"] == "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
         assert request["enqueue"] is True
         assert request["karaoke"] is True
+        assert request["lyrics_choice"] == {"source": "captions"}
         assert request["user"] == "TestUser"
         assert request["attempts"] == 0
 

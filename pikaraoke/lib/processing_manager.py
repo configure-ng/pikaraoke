@@ -227,6 +227,12 @@ class ProcessingManager:
         self._enqueue(song_path)
         return True
 
+    def choose_lyrics(self, song_path: str, lyrics_choice: dict) -> None:
+        """Pick where a song's lyrics come from, before it is requested."""
+        self._choices[song_path] = lyrics_choice
+        # One downloaded again may have been processed with other lyrics.
+        self._db.set_processing_status(song_path, None)
+
     def cancel(self, song_path: str) -> bool:
         """Stop processing a song, or take it out of the queue."""
         if song_path in self._pending:

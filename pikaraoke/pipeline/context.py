@@ -104,6 +104,7 @@ class StageContext:
     tmp_dir: Path
     config: PipelineConfig
     cancel: CancelToken
-    # Lyrics someone picked: {"genius": id}, {"source": "captions"|"lrclib"|"transcribe"}.
+    # Lyrics someone picked: {"genius": id}, {"source": "captions"|"lrclib"|"transcribe"},
+    # "lrclib" with the "lrclib_id" the lyrics lookup is to take, if one was picked.
     lyrics_choice: dict | None = None
     artifacts: dict[str, Any] = field(default_factory=dict)

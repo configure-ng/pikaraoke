@@ -143,3 +143,16 @@ def test_queue_position():
 
     assert Karaoke._queue_position(k, "/songs/b.mp4") == 1
     assert Karaoke._queue_position(k, "/songs/c.mp4") is None
+
+
+def test_lyrics_picked_with_the_download_are_set_before_it_is_started_on():
+    k = MagicMock()
+    k.processing_manager.available = True
+    choice = {"source": "lrclib", "lrclib_id": 7}
+
+    Karaoke.register_downloaded_song(k, "/songs/a.mp4", "abcdefghijk", True, choice)
+
+    calls = [c[0] for c in k.mock_calls]
+    k.processing_manager.choose_lyrics.assert_called_once_with("/songs/a.mp4", choice)
+    k.lyrics_manager.pick.assert_called_once_with("/songs/a.mp4", 7)
+    assert calls.index("lyrics_manager.pick") < calls.index("prepare_song")

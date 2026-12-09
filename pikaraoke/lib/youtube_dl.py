@@ -8,7 +8,10 @@ import shlex
 import subprocess
 import sys
 from dataclasses import dataclass
+from datetime import timedelta
 from urllib.parse import parse_qs, urlparse
+
+import srt
 
 from pikaraoke.lib.get_platform import get_installed_js_runtime
 from pikaraoke.lib.ytdlp_binary import ensure_ytdlp_binary, ytdlp_command
@@ -292,10 +295,46 @@ def download_captions(
     video_url: str, language: str, dest_dir: str, timeout: float = 60
 ) -> str | None:
     """A video's uploader-made captions in one language, as an SRT in dest_dir;
-    None if it has none. YouTube's automatic captions are not taken: they are
-    speech recognition, and worse at singing than the pipeline's own."""
-    cmd = ytdlp_command() + ["-q", "--no-playlist", "--skip-download", "--write-subs"]
-    cmd += ["--sub-langs", f"{language},{language}-.*", "--convert-subs", "srt"]
+    None if it has none."""
+    args = ["--write-subs", "--sub-langs", f"{language},{language}-.*", "--convert-subs", "srt"]
+    return _fetch_captions(video_url, args, dest_dir, ".srt", timeout)
+
+
+def download_auto_captions(video_url: str, dest_dir: str, timeout: float = 60) -> str | None:
+    """YouTube's own speech recognition of a video, as an SRT in dest_dir; None
+    if it has none. Worse at singing than the pipeline's, so only for when
+    someone asks for a video's captions and its uploader made none."""
+    # "-orig" is the language heard; the rest are machine translations of it.
+    # json3 because the SRT yt-dlp converts to repeats each line as it scrolls.
+    args = ["--write-auto-subs", "--sub-langs", ".*-orig", "--sub-format", "json3"]
+    found = _fetch_captions(video_url, args, dest_dir, ".json3", timeout)
+    if found is None:
+        return None
+    with open(found, encoding="utf-8") as f:
+        captions = _srt_from_json3(json.load(f))
+    if not captions:
+        return None
+    path = os.path.join(dest_dir, "captions.srt")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(captions)
+    return path
+
+
+def _srt_from_json3(captions: dict) -> str:
+    cues = []
+    for event in captions.get("events", []):
+        text = "".join(seg.get("utf8", "") for seg in event.get("segs", [])).strip()
+        if text:
+            start = timedelta(milliseconds=event["tStartMs"])
+            end = start + timedelta(milliseconds=event.get("dDurationMs", 0))
+            cues.append(srt.Subtitle(None, start, end, text))
+    return srt.compose(cues)
+
+
+def _fetch_captions(
+    video_url: str, args: list[str], dest_dir: str, extension: str, timeout: float
+) -> str | None:
+    cmd = ytdlp_command() + ["-q", "--no-playlist", "--skip-download"] + args
     cmd += ["-o", os.path.join(dest_dir, "captions.%(ext)s")] + _js_runtime_args()
     cmd += ["--", video_url]
     try:
@@ -306,7 +345,7 @@ def download_captions(
     if result.returncode != 0:
         logging.warning(f"Captions download of {video_url} failed: {result.stderr.decode()[-300:]}")
     # Named for the language found: captions.en.srt, captions.en-GB.srt.
-    found = sorted(f for f in os.listdir(dest_dir) if f.endswith(".srt"))
+    found = sorted(f for f in os.listdir(dest_dir) if f.endswith(extension))
     return os.path.join(dest_dir, found[0]) if found else None
 
 

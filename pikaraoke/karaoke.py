@@ -1048,7 +1048,11 @@ class Karaoke:
             self.socketio.emit("now_playing", self.get_now_playing(), namespace="/")
 
     def register_downloaded_song(
-        self, song_path: str, youtube_id: str | None, karaoke: bool = False
+        self,
+        song_path: str,
+        youtube_id: str | None,
+        karaoke: bool = False,
+        lyrics_choice: dict | None = None,
     ) -> None:
         """Add a finished download to the library, then announce it to browsers.
 
@@ -1059,6 +1063,10 @@ class Karaoke:
         self.song_manager.register_download(song_path)
         if karaoke and self.processing_manager.available:
             self.db.set_karaoke(song_path)
+            if lyrics_choice:
+                self.processing_manager.choose_lyrics(song_path, lyrics_choice)
+                if "lrclib_id" in lyrics_choice:
+                    self.lyrics_manager.pick(song_path, lyrics_choice["lrclib_id"])
             self.prepare_song(song_path)
         if self.socketio:
             self.socketio.emit(

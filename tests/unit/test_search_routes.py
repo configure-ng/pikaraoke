@@ -35,6 +35,7 @@ def app():
             ("/info", "info.info"),
             ("/api/download", "search_api.download"),
             ("/api/preview", "search_api.preview"),
+            ("/api/search_lyrics", "search_api.search_lyrics"),
         ],
     )
 
@@ -238,7 +239,7 @@ class TestDownloadRequiresName:
         resp = self._download(api_client, body)
         assert resp.status_code == 200
         mock_get_instance.return_value.download_manager.queue_download.assert_called_once_with(
-            "https://www.youtube.com/watch?v=dQw4w9WgXcQ", False, "Tester", "T", False
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ", False, "Tester", "T", False, None
         )
 
 
@@ -271,5 +272,49 @@ class TestAsIsOrKaraoke:
 
         assert resp.status_code == 200
         mock_get_instance.return_value.download_manager.queue_download.assert_called_once_with(
-            "https://www.youtube.com/watch?v=dQw4w9WgXcQ", False, "Tester", "T", True
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ", False, "Tester", "T", True, None
         )
+
+    @pytest.mark.parametrize(
+        "picked, choice",
+        [
+            ({"lyrics_source": "captions"}, {"source": "captions"}),
+            (
+                {"lyrics_source": "lrclib", "lrclib_id": 7},
+                {"source": "lrclib", "lrclib_id": 7},
+            ),
+        ],
+    )
+    @patch("pikaraoke.routes.search_api.get_karaoke_instance")
+    def test_picked_lyrics_reach_the_download(self, mock_get_instance, api_client, picked, choice):
+        body = {"song_url": "dQw4w9WgXcQ", "song_title": "T", "song_added_by": "Tester"}
+
+        resp = api_client.post("/api/download", json={**body, "karaoke": True, **picked})
+
+        assert resp.status_code == 200
+        queue_download = mock_get_instance.return_value.download_manager.queue_download
+        assert queue_download.call_args.args[-1] == choice
+
+    @pytest.mark.parametrize(
+        "picked", [{"lyrics_source": "lrclib"}, {"lrclib_id": 7}, {"lyrics_source": "other"}]
+    )
+    def test_a_malformed_lyrics_pick_is_refused(self, api_client, picked):
+        body = {"song_url": "dQw4w9WgXcQ", "song_title": "T", "song_added_by": "Tester"}
+
+        assert api_client.post("/api/download", json={**body, **picked}).status_code == 422
+
+    @patch("pikaraoke.routes.search_api.search_lrclib")
+    def test_lyrics_search_lists_matches(self, mock_search, api_client):
+        mock_search.return_value = [
+            {
+                "id": 7,
+                "trackName": "Song",
+                "artistName": "A",
+                "duration": 200.0,
+                "syncedLyrics": "x",
+            }
+        ]
+
+        resp = api_client.get("/api/search_lyrics?q=song")
+
+        assert resp.get_json() == [{"id": 7, "title": "Song", "artist": "A", "duration": 200.0}]

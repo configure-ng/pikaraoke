@@ -16,6 +16,7 @@ import requests
 from pikaraoke.lib.token_align import fold_to_ascii
 
 SEARCH_URL = "https://lrclib.net/api/search"
+ENTRY_URL = "https://lrclib.net/api/get"
 # LRCLIB asks clients to name themselves; nothing about the user goes with it.
 _USER_AGENT = "PiKaraoke (https://github.com/configure-ng/pikaraoke)"
 _TIMEOUT_S = 15
@@ -149,17 +150,29 @@ def cue_spans_for_lines(
     return {lid: spans[ci] for lid, ci in map_lines_to_cues(lyric_lines, texts).items()}
 
 
-def _get(params: dict) -> list[dict] | None:
+def _get_json(url: str, params: dict | None = None) -> list | dict | None:
     try:
         response = requests.get(
-            SEARCH_URL, params=params, headers={"User-Agent": _USER_AGENT}, timeout=_TIMEOUT_S
+            url, params=params, headers={"User-Agent": _USER_AGENT}, timeout=_TIMEOUT_S
         )
         response.raise_for_status()
-        results = response.json()
+        return response.json()
     except (requests.RequestException, ValueError) as e:
-        logging.warning(f"LRCLIB: search for {params} failed: {e}")
+        logging.warning(f"LRCLIB: {url} {params or ''} failed: {e}")
+        return None
+
+
+def _get(params: dict) -> list[dict] | None:
+    results = _get_json(SEARCH_URL, params)
+    if results is None:
         return None
     return results if isinstance(results, list) else []
+
+
+def get_entry(lrclib_id: int) -> dict | None:
+    """One LRCLIB entry by its id, or None if it has no timed lyrics."""
+    entry = _get_json(f"{ENTRY_URL}/{lrclib_id}")
+    return entry if isinstance(entry, dict) and entry.get("syncedLyrics") else None
 
 
 def search_lrclib(query: str) -> list[dict]:

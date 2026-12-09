@@ -127,7 +127,7 @@ def test_lrclib_lines_are_read_in_video_time(db):
     assert lrclib_lines(db.get_lyrics(SONG)) == [list(line) for line in LRCLIB]
 
 
-def _source(db, captions=None, sung="en"):
+def _source(db, captions=None, sung="en", auto=None):
     fetched = []
 
     def fetch(url, language, dest):
@@ -143,8 +143,22 @@ def _source(db, captions=None, sung="en"):
         fetched.append(("detected", sung))
         return sung
 
+    def fetch_auto(url, dest):
+        fetched.append((url, "auto"))
+        if auto is None:
+            return None
+        path = f"{dest}/captions.srt"
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(auto)
+        return path
+
     stage = LyricSourceStage(
-        db, genius=lambda: None, get_duration=lambda s: 200, language=language, fetch_captions=fetch
+        db,
+        genius=lambda: None,
+        get_duration=lambda s: 200,
+        language=language,
+        fetch_captions=fetch,
+        fetch_auto_captions=fetch_auto,
     )
     return stage, fetched
 
@@ -210,6 +224,35 @@ def test_japanese_lyrics_fetch_japanese_captions_without_listening(db, tmp_path)
     stage.run(_ctx(tmp_path))
 
     assert fetched == [("https://www.youtube.com/watch?v=abcdefghijk", "ja")]
+
+
+def test_picked_captions_fall_back_to_the_automatic_ones(db, tmp_path):
+    _store_lrclib(db)
+    stage, _ = _source(db, auto="1\n00:00:01,000 --> 00:00:02,000\nHeard by YouTube\n")
+    ctx = _ctx(tmp_path, {"source": "captions"})
+
+    stage.run(ctx)
+
+    assert ctx.artifacts["sheet"].lines == ["Heard by YouTube"]
+
+
+def test_the_uploaders_captions_come_before_the_automatic_ones(db, tmp_path):
+    stage, fetched = _source(db, captions=AGREEING_SRT, auto="unused")
+    ctx = _ctx(tmp_path, {"source": "captions"})
+
+    stage.run(ctx)
+
+    assert ctx.artifacts["sheet"].lines == ["Ikutsu kanashimi", "Kimi no kokoro"]
+    assert (fetched[-1][1]) == "en"
+
+
+def test_automatic_captions_are_not_taken_unasked(db, tmp_path):
+    stage, _ = _source(db, auto=AGREEING_SRT)
+    ctx = _ctx(tmp_path)
+
+    stage.run(ctx)
+
+    assert ctx.artifacts["sheet"] is None
 
 
 def test_lyrics_can_be_picked_to_be_heard_from_the_vocals(db, tmp_path):

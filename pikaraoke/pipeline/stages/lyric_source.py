@@ -2,9 +2,11 @@
 
 In order of preference:
 
-1. What someone picked for the song on the processing page: lyrics from
-   Genius (with LRCLIB's timing for them, if it has the song), its captions,
-   the LRCLIB lyrics, or none (write down what is sung).
+1. What someone picked for the song on the processing page, or the
+   captions or LRCLIB lyrics picked as it was downloaded: lyrics from
+   Genius (with LRCLIB's timing for them, if it has the song), its captions
+   (YouTube's automatic ones if its uploader made none), the LRCLIB lyrics, or
+   none (write down what is sung).
 2. The video's own captions, made by its uploader and timed to it: taken when
    they agree with the LRCLIB lyrics, or when there are none to check against
    (a music video's captions are often a translation).
@@ -27,13 +29,19 @@ from pikaraoke.lib.genius import GeniusClient, GeniusUnavailable
 from pikaraoke.lib.genius_lyrics import normalize_lyric_line, parse_lyric_lines
 from pikaraoke.lib.karaoke_database import KaraokeDatabase
 from pikaraoke.lib.srt_prior import cue_spans_from_srt
-from pikaraoke.lib.youtube_dl import canonical_youtube_url, download_captions
+from pikaraoke.lib.youtube_dl import (
+    canonical_youtube_url,
+    download_auto_captions,
+    download_captions,
+)
 from pikaraoke.pipeline.context import Phase, StageContext
 
 CAPTIONS_FILE = "captions.srt"
 # Left when a video has no captions in the song's language, so they are not
 # asked for again.
 NO_CAPTIONS_FILE = "captions.none"
+# Kept apart from the uploader's: never taken unless captions were asked for.
+AUTO_CAPTIONS_FILE = "captions.auto.srt"
 # Captions agree with the LRCLIB lyrics when this share of their lines pair up.
 _CAPTIONS_AGREE = 0.5
 _HAS_LETTER = re.compile(r"[^\W\d_]")
@@ -93,6 +101,7 @@ class LyricSourceStage:
         get_duration: Callable[[str], float | None],
         language: Callable[[StageContext], str],
         fetch_captions: Callable[[str, str, str], str | None] = download_captions,
+        fetch_auto_captions: Callable[[str, str], str | None] = download_auto_captions,
     ) -> None:
         self._db = db
         self._genius = genius
@@ -100,6 +109,7 @@ class LyricSourceStage:
         # The language sung (lyric_align.sung_language): captions are fetched in it.
         self._language = language
         self._fetch_captions = fetch_captions
+        self._fetch_auto_captions = fetch_auto_captions
 
     def run(self, ctx: StageContext) -> None:
         with ctx.cancel.activity(Phase.LYRICS):
@@ -128,7 +138,9 @@ class LyricSourceStage:
             return None
         if source == "lrclib":
             return stored
-        captions = self._captions_sheet(ctx, stored)
+        captions = self._captions_sheet(self._captions(ctx, stored))
+        if captions is None and source == "captions":
+            captions = self._captions_sheet(self._auto_captions(ctx))
         if captions is not None and (source == "captions" or self._agrees(captions, stored)):
             return captions
         return stored
@@ -158,8 +170,7 @@ class LyricSourceStage:
             sheet.cues = lrclib.cue_spans_for_lines(timed, sheet.lines)
         return sheet
 
-    def _captions_sheet(self, ctx: StageContext, stored: LyricSheet | None) -> LyricSheet | None:
-        path = self._captions(ctx, stored)
+    def _captions_sheet(self, path: Path | None) -> LyricSheet | None:
         if path is None:
             return None
         texts, spans = cue_spans_from_srt(path.read_text(encoding="utf-8"))
@@ -179,8 +190,7 @@ class LyricSourceStage:
             return kept
         if none.is_file():
             return None
-        _, youtube_id = self._db.get_song_identity(str(ctx.song_path))
-        url = canonical_youtube_url(youtube_id) if youtube_id else None
+        url = self._video_url(ctx)
         if url is None:
             return None
         # Captions in another language than the one sung are a translation.
@@ -196,6 +206,26 @@ class LyricSourceStage:
                 return None
             shutil.move(found, kept)
         return kept
+
+    def _auto_captions(self, ctx: StageContext) -> Path | None:
+        """YouTube's automatic captions of the video, kept once fetched."""
+        kept = ctx.files_dir / AUTO_CAPTIONS_FILE
+        if kept.is_file():
+            return kept
+        url = self._video_url(ctx)
+        if url is None:
+            return None
+        os.makedirs(ctx.files_dir, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="pikaraoke-captions-") as tmp:
+            found = self._fetch_auto_captions(url, tmp)
+            if found is None:
+                return None
+            shutil.move(found, kept)
+        return kept
+
+    def _video_url(self, ctx: StageContext) -> str | None:
+        _, youtube_id = self._db.get_song_identity(str(ctx.song_path))
+        return canonical_youtube_url(youtube_id) if youtube_id else None
 
     @staticmethod
     def _agrees(captions: LyricSheet, stored: LyricSheet | None) -> bool:

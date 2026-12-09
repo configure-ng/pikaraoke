@@ -212,7 +212,7 @@
 			const $btn = $(this);
 			$(".direct-download").attr("disabled", true);
 			$btn.addClass("is-loading");
-			requestDownload(url, "", Boolean(this.dataset.queue), function (accepted) {
+			requestDownload(url, "", "", Boolean(this.dataset.queue), function (accepted) {
 				$btn.removeClass("is-loading");
 				if (accepted) {
 					// Clearing the box leaves both buttons disabled via the input handler,
@@ -295,43 +295,106 @@
 			});
 		});
 
-		// Whether to make the song karaoke or keep it as is: asked each time,
-		// as the two are different downloads. Without the AI add-on a song can
-		// only be kept as is. Rejects when the dialog is dismissed.
-		function chooseVersion() {
+		// Whether to make the song karaoke or keep it as is, and where a karaoke
+		// song's lyrics come from: asked each time, as they differ by song.
+		// Without the AI add-on a song can only be kept as is. Resolves to the
+		// download's options; rejects when the dialog is dismissed.
+		function chooseVersion(songName) {
 			const d = $.Deferred();
 			if (!{{ karaoke_available | tojson }}) {
-				return d.resolve(false);
+				return d.resolve({ karaoke: false });
 			}
 			const $modal = $("#version-modal").addClass("is-active");
-			const close = function (karaoke) {
-				$modal.removeClass("is-active").find("button, .modal-background").off("click.version");
-				if (karaoke === null) d.reject();
-				else d.resolve(karaoke);
+			const close = function (version) {
+				lyricsSearchId++;
+				$("#lyrics-go").removeClass("is-loading");
+				$modal.removeClass("is-active").off(".version");
+				if (version === null) d.reject();
+				else d.resolve(version);
 			};
-			$("#version-as-is").on("click.version", function () { close(false); });
-			$("#version-karaoke").on("click.version", function () { close(true); });
-			$modal.find(".delete, .modal-background").on("click.version", function () { close(null); });
+			const showLyricsStep = function (shown) {
+				$("#version-step").toggleClass("is-hidden", shown);
+				$("#lyrics-step").toggleClass("is-hidden", !shown);
+			};
+			showLyricsStep(false);
+			$("#lyrics-query").val(songName);
+			$("#lyrics-hits").empty();
+
+			$modal.on("click.version", "#version-as-is", function () { close({ karaoke: false }); });
+			$modal.on("click.version", "#version-karaoke", function () {
+				showLyricsStep(true);
+				searchLyrics();
+			});
+			$modal.on("click.version", "#lyrics-back", function () { showLyricsStep(false); });
+			$modal.on("click.version", "#lyrics-auto", function () { close({ karaoke: true }); });
+			$modal.on("click.version", "#lyrics-captions", function () {
+				close({ karaoke: true, lyrics_source: "captions" });
+			});
+			$modal.on("click.version", "#lyrics-hits button", function () {
+				close({ karaoke: true, lyrics_source: "lrclib", lrclib_id: $(this).data("id") });
+			});
+			$modal.on("click.version", "#lyrics-go", searchLyrics);
+			$modal.on("keydown.version", "#lyrics-query", function (e) {
+				// isComposing: Enter is also how Japanese input picks a word.
+				if (e.key === "Enter" && !e.originalEvent.isComposing) searchLyrics();
+			});
+			$modal.on("click.version", ".delete, .modal-background", function () { close(null); });
 			return d;
+		}
+
+		// Only the latest search's answer is shown.
+		let lyricsSearchId = 0;
+
+		function searchLyrics() {
+			const query = $("#lyrics-query").val().trim();
+			if (!query) return;
+			const searchId = ++lyricsSearchId;
+			const $hits = $("#lyrics-hits").empty();
+			const $go = $("#lyrics-go").addClass("is-loading");
+			const say = function (text) {
+				$hits.append($("<p class='is-size-7 has-text-grey'>").text(text));
+			};
+			$.get("{{ url_for('search_api.search_lyrics') }}", { q: query }).done(function (found) {
+				if (searchId !== lyricsSearchId) return;
+				// {# MSG: Shown when the lyrics database has no match for a search. #}
+				if (!found.length) say({{ _("No lyrics found. Try just the title and the artist.") | tojson }});
+				found.forEach(function (hit) {
+					const seconds = Math.round(hit.duration || 0);
+					const length = seconds ? Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0") : "";
+					$("<button type='button' class='button is-fullwidth is-justify-content-flex-start mb-1 version-choice'>")
+						.data("id", hit.id)
+						.append($("<span class='has-text-left is-flex-grow-1'>").append(
+							$("<span class='is-block'>").text(hit.title),
+							$("<span class='is-size-7'>").text(hit.artist)
+						))
+						.append($("<span class='is-size-7'>").text(length))
+						.appendTo($hits);
+				});
+			}).fail(function () {
+				if (searchId !== lyricsSearchId) return;
+				// {# MSG: Shown when the lyrics database could not be searched. #}
+				say({{ _("Could not search for lyrics.") | tojson }});
+			}).always(function () {
+				if (searchId === lyricsSearchId) $go.removeClass("is-loading");
+			});
 		}
 
 		// This POST only hands the song to the download worker, which runs yt-dlp
 		// afterwards, so no caller may report that the file has arrived. Completion
 		// comes back later on the song_downloaded socket event.
-		function requestDownload(songUrl, songTitle, addToQueue, onSettled) {
+		function requestDownload(songUrl, songTitle, songName, addToQueue, onSettled) {
 			resolveSinger().done(function (name) {
-				chooseVersion().done(function (karaoke) {
+				chooseVersion(songName).done(function (version) {
 					$.ajax({
 						url: "{{ url_for('search_api.download') }}",
 						type: "POST",
 						contentType: "application/json",
-						data: JSON.stringify({
+						data: JSON.stringify(Object.assign({
 							song_url: songUrl,
 							song_title: songTitle || "",
 							song_added_by: name,
 							queue: addToQueue,
-							karaoke: karaoke,
-						}),
+						}, version)),
 						success: function () { onSettled(true); },
 						error: function () { onSettled(false); },
 					});
@@ -388,7 +451,7 @@
 		// Delegated and scoped to the download class: rows for songs already in
 		// the library render an anchor instead of a button, and an unconditional
 		// querySelector("button") would throw on them. data-queue carries the
-		// intent, so "Add to queue" and "Save for later" share one handler.
+		// intent, so both buttons share one handler.
 		$("#search-results").on("click", ".search_result_items_download", function () {
 			const item = this.closest("li");
 			const $actions = $(this).closest(".search_result_items_actions");
@@ -396,6 +459,7 @@
 			requestDownload(
 				item.getAttribute("value"),
 				item.getAttribute("data-ytTitle"),
+				item.getAttribute("data-song-name"),
 				Boolean(this.dataset.queue),
 				function (accepted) {
 					if (!accepted) {
@@ -530,25 +594,64 @@
 			<p class="modal-card-title">{% trans %}How do you want this song?{% endtrans %}</p>
 			<button class="delete" aria-label="close"></button>
 		</header>
-		<section class="modal-card-body">
-			<button id="version-as-is" class="button is-fullwidth is-justify-content-flex-start mb-3 version-choice">
-				<span class="icon is-medium"><i class="ph ph-video is-size-4"></i></span>
-				<span class="has-text-left">
-					{# MSG: Choice of downloading a song exactly as it is on YouTube. #}
-					<strong class="is-block">{% trans %}As is{% endtrans %}</strong>
-					{# MSG: Help text under the as is choice. #}
-					<span class="is-size-7">{% trans %}The video exactly as it is on YouTube. Best for karaoke videos.{% endtrans %}</span>
-				</span>
-			</button>
-			<button id="version-karaoke" class="button is-fullwidth is-primary is-justify-content-flex-start version-choice">
-				<span class="icon is-medium"><i class="ph ph-microphone-stage is-size-4"></i></span>
-				<span class="has-text-left">
-					{# MSG: Choice of making a downloaded song karaoke. #}
-					<strong class="is-block">{% trans %}Make karaoke{% endtrans %}</strong>
-					{# MSG: Help text under the make karaoke choice. #}
-					<span class="is-size-7">{% trans %}The singer's voice taken out and the lyrics timed word by word, on a plain background. Takes a few minutes; it plays once ready.{% endtrans %}</span>
-				</span>
-			</button>
+		<section class="modal-card-body p-4">
+			<div id="version-step">
+				<button id="version-as-is" class="button is-fullwidth is-justify-content-flex-start mb-3 version-choice">
+					<span class="icon is-medium"><i class="ph ph-video is-size-4"></i></span>
+					<span class="has-text-left">
+						{# MSG: Choice of downloading a song exactly as it is on YouTube. #}
+						<strong class="is-block">{% trans %}As is{% endtrans %}</strong>
+						{# MSG: Help text under the as is choice. #}
+						<span class="is-size-7">{% trans %}The video exactly as it is on YouTube. Best for karaoke videos.{% endtrans %}</span>
+					</span>
+				</button>
+				<button id="version-karaoke" class="button is-fullwidth is-primary is-justify-content-flex-start version-choice">
+					<span class="icon is-medium"><i class="ph ph-microphone-stage is-size-4"></i></span>
+					<span class="has-text-left">
+						{# MSG: Choice of making a downloaded song karaoke. #}
+						<strong class="is-block">{% trans %}Make karaoke{% endtrans %}</strong>
+						{# MSG: Help text under the make karaoke choice. #}
+						<span class="is-size-7">{% trans %}The singer's voice taken out and the lyrics timed word by word, on a plain background. Takes a few minutes; it plays once ready.{% endtrans %}</span>
+					</span>
+				</button>
+			</div>
+			<div id="lyrics-step" class="is-hidden">
+				{# MSG: Heading of the choice of where the lyrics of a song being made karaoke come from. #}
+				<p class="title is-5">{% trans %}Where should the lyrics come from?{% endtrans %}</p>
+				<button id="lyrics-captions" class="button is-fullwidth is-justify-content-flex-start mb-3 version-choice">
+					<span class="icon is-medium"><i class="ph ph-closed-captioning is-size-4"></i></span>
+					<span class="has-text-left">
+						{# MSG: Choice of taking a song's lyrics from its video's subtitles. #}
+						<strong class="is-block">{% trans %}YouTube subtitles{% endtrans %}</strong>
+						{# MSG: Help text under the YouTube subtitles choice. #}
+						<span class="is-size-7">{% trans %}Made from the video's subtitles, or YouTube's automatic ones if it has none.{% endtrans %}</span>
+					</span>
+				</button>
+				<button id="lyrics-auto" class="button is-fullwidth is-justify-content-flex-start mb-3 version-choice">
+					<span class="icon is-medium"><i class="ph ph-magic-wand is-size-4"></i></span>
+					<span class="has-text-left">
+						{# MSG: Choice of letting PiKaraoke find a song's lyrics by itself. #}
+						<strong class="is-block">{% trans %}Choose for me{% endtrans %}</strong>
+						{# MSG: Help text under the choice of letting PiKaraoke find the lyrics. #}
+						<span class="is-size-7">{% trans %}The best lyrics found, or written down from the singing if there are none.{% endtrans %}</span>
+					</span>
+				</button>
+				{# MSG: Label of the search for a song's lyrics in an online lyrics database. #}
+				<label class="label" for="lyrics-query">{% trans %}Lyrics database{% endtrans %}</label>
+				<div class="field has-addons">
+					<div class="control is-expanded">
+						{# MSG: Placeholder of the lyrics database search box. #}
+						<input id="lyrics-query" class="input" type="text" autocomplete="off" placeholder="{{ _('Title and artist') }}" />
+					</div>
+					<div class="control">
+						{# MSG: Label, for screen readers, of the button which searches the lyrics database. #}
+						<button id="lyrics-go" class="button" aria-label="{{ _('Search lyrics') }}"><span class="icon"><i class="ph ph-magnifying-glass"></i></span></button>
+					</div>
+				</div>
+				<div id="lyrics-hits" class="mb-5"></div>
+				{# MSG: Button which goes back to choosing between as is and make karaoke. #}
+				<button id="lyrics-back" class="button is-small">{% trans %}Back{% endtrans %}</button>
+			</div>
 		</section>
 	</div>
 </div>
@@ -607,15 +710,15 @@
 						placeholder="https://www.youtube.com/watch?v=dQw4w9WgXcQ"
 					/>
 					<div class="has-text-right mt-2">
-						{# MSG: Button which downloads a song and puts it straight in the queue. #}
-						<button class="button is-success direct-download" disabled data-queue="1">
-							<span class="icon"><i class="ph ph-plus-circle"></i></span>
-							<span>{% trans %}Add to queue{% endtrans %}</span>
-						</button>
 						{# MSG: Button which downloads a song into the library without queuing it. #}
 						<button class="button direct-download" disabled data-queue="">
 							<span class="icon"><i class="ph ph-download-simple"></i></span>
-							<span>{% trans %}Save for later{% endtrans %}</span>
+							<span>{% trans %}Download{% endtrans %}</span>
+						</button>
+						{# MSG: Button which downloads a song and puts it straight in the queue. #}
+						<button class="button is-success direct-download" disabled data-queue="1">
+							<span class="icon"><i class="ph ph-plus-circle"></i></span>
+							<span>{% trans %}Download and add to queue{% endtrans %}</span>
 						</button>
 					</div>
 				</div>
@@ -649,7 +752,7 @@
 		<ul id="search-results" class="search_result_items">
 			{% for result in search_results %}
 			{% set local_path = library_matches.get(result.video_id) %}
-			<li data-ytID="{{result.video_id}}" data-ytTitle="{{result.title}}" value="{{result.url}}" data-index="{{loop.index0}}">
+			<li data-ytID="{{result.video_id}}" data-ytTitle="{{result.title}}" data-song-name="{{ song_name(result.title) }}" value="{{result.url}}" data-index="{{loop.index0}}">
 				<div class="img-wrapper" data-url="{{result.url}}">
 					<div class="img-frame">
 						<img src="https://img.youtube.com/vi/{{result.video_id}}/mqdefault.jpg" />
@@ -685,15 +788,15 @@
 						{# The label needs its own span: with a bare text node the icon is the
 						   only element child, and Bulma's icon-only-button rule then applies
 						   negative margins that pull the text over the glyph. #}
-						{# MSG: Button which downloads a song and puts it straight in the queue. #}
-						<button class="button is-success search_result_items_download" data-queue="1">
-							<span class="icon"><i class="ph ph-plus-circle"></i></span>
-							<span>{% trans %}Add to queue{% endtrans %}</span>
-						</button>
 						{# MSG: Button which downloads a song into the library without queuing it. #}
 						<button class="button search_result_items_download" data-queue="">
 							<span class="icon"><i class="ph ph-download-simple"></i></span>
-							<span>{% trans %}Save for later{% endtrans %}</span>
+							<span>{% trans %}Download{% endtrans %}</span>
+						</button>
+						{# MSG: Button which downloads a song and puts it straight in the queue. #}
+						<button class="button is-success search_result_items_download" data-queue="1">
+							<span class="icon"><i class="ph ph-plus-circle"></i></span>
+							<span>{% trans %}Download and add to queue{% endtrans %}</span>
 						</button>
 						{% endif %}
 					</div>

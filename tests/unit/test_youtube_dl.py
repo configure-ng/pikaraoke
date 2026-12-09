@@ -549,3 +549,21 @@ class TestUpgradeYoutubedl:
 
             assert result == "2026.09.01"
             assert mock_check.call_count == 1
+
+
+def test_automatic_captions_become_one_cue_a_line():
+    from pikaraoke.lib.youtube_dl import _srt_from_json3
+
+    captions = {
+        "events": [
+            {"tStartMs": 0, "dDurationMs": 9000, "id": 1},
+            {"tStartMs": 990, "aAppend": 1, "segs": [{"utf8": "\n"}]},
+            {
+                "tStartMs": 1000,
+                "dDurationMs": 2000,
+                "segs": [{"utf8": "We're"}, {"utf8": " no", "tOffsetMs": 239}],
+            },
+        ]
+    }
+
+    assert _srt_from_json3(captions) == "1\n00:00:01,000 --> 00:00:03,000\nWe're no\n\n"
