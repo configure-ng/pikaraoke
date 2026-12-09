@@ -425,7 +425,14 @@ class LyricsManager:
         if not row or not row["lyrics"]:
             return None
         lyrics = json.loads(row["lyrics"])
-        return {"japanese": lyrics.get("japanese", False), "lines": lyrics["lines"]}
+        is_japanese = lyrics.get("japanese", False)
+        lines = lyrics["lines"]
+        if is_japanese:
+            # Not stored with them, so lyrics found before this have them too.
+            lines = self._run(
+                lambda: [{**line, "segments": japanese.segments(line["text"])} for line in lines]
+            )
+        return {"japanese": is_japanese, "lines": lines}
 
     def set_mode(self, song_path: str, mode: str) -> bool:
         state = self.state(song_path)

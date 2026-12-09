@@ -14,6 +14,7 @@ from collections.abc import Callable
 
 _KANA = re.compile(r"[ぁ-ゖァ-ヺ]")
 _KANJI = re.compile(r"[㐀-䶿一-鿿豈-﫿々]")
+_KANJI_RUN = re.compile(f"({_KANJI.pattern}+)")
 # Stretches of Japanese script. Everything between them (English, digits,
 # spaces, punctuation) is kept as written rather than tokenized.
 _JAPANESE_RUN = re.compile(r"[ぁ-ゟ゠-ヿ㐀-䶿一-鿿豈-﫿々〆ヶ]+")
@@ -115,6 +116,46 @@ def _kana_run(japanese: str) -> str:
         to_hiragana(reading) if reading and _KANJI.search(surface) else surface
         for surface, reading, _, _ in _words(japanese)
     )
+
+
+def segments(line: str) -> list[tuple[str, str, int]]:
+    """A line cut into pieces to show with furigana and colour in as sung.
+
+    Each is (as written, in kana, letters of romaji); as written, they join back
+    into the line. A piece with kanji is kanji alone where its reading can be
+    told from the kana around it: 食べ is 食 (た), then べ.
+    """
+    out: list[tuple[str, str, int]] = []
+    last = 0
+    for run in _JAPANESE_RUN.finditer(line):
+        if run.start() > last:
+            out.append(_plain_segment(line[last : run.start()]))
+        for surface, reading, _, _ in _words(run.group()):
+            for text, kana in _furigana(surface, reading):
+                out.append((text, kana, len(kana_to_romaji(to_hiragana(kana)))))
+        last = run.end()
+    if last < len(line):
+        out.append(_plain_segment(line[last:]))
+    return out
+
+
+def _plain_segment(text: str) -> tuple[str, str, int]:
+    return text, text, len("".join(text.translate(_ROMAJI_PUNCTUATION).split()))
+
+
+def _furigana(surface: str, reading: str | None) -> list[tuple[str, str]]:
+    """A word as (as written, in kana) pieces, its kanji apart from its kana."""
+    if not reading or not _KANJI.search(surface):
+        return [(surface, surface)]
+    reading = to_hiragana(reading)
+    parts = [p for p in _KANJI_RUN.split(surface) if p]
+    pattern = "".join(
+        "(.+?)" if _KANJI.match(p) else f"({re.escape(to_hiragana(p))})" for p in parts
+    )
+    match = re.fullmatch(pattern, reading)
+    if match is None:
+        return [(surface, reading)]
+    return [(p, kana if _KANJI.match(p) else p) for p, kana in zip(parts, match.groups())]
 
 
 def to_romaji(line: str) -> str:

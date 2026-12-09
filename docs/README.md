@@ -133,7 +133,7 @@ Lyrics stay off until someone turns them on. While a song plays, the **Lyrics** 
 - **Off / On / Romaji / Kana** for Japanese songs. Romaji spells the words in the Latin alphabet; kana spells every kanji out in hiragana.
 - **Earlier / Later** nudges the timing half a second at a time, if the lines run ahead of or behind the music.
 
-Japanese readings come from a dictionary and are right for most lyrics, but a poetic reading a lyricist chose on purpose can come out as the word's usual one. Songs LRCLIB does not have get no lyrics. Lyrics show a line at a time; with a note chart (below), the line fills in as it is sung.
+Japanese readings come from a dictionary and are right for most lyrics, but a poetic reading a lyricist chose on purpose can come out as the word's usual one. Songs LRCLIB does not have get no lyrics. Lyrics show two lines at a time, with furigana over kanji, and each line fills in as it is sung: word by word for songs made karaoke (below), by the note chart if there is one, and otherwise at a pace guessed from the line's length.
 
 ## Note guide and note charts
 

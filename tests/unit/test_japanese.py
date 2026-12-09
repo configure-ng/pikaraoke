@@ -63,3 +63,23 @@ def test_japanese_is_told_from_chinese_by_its_kana():
     assert japanese.is_japanese("夜に駆ける")
     assert not japanese.is_japanese("月亮代表我的心")
     assert not japanese.is_japanese("Lemon")
+
+
+@pytest.mark.parametrize(
+    "line, pieces",
+    [
+        # Only the kanji carry a reading, not the kana inflecting them.
+        ("深い森", [("深", "ふか"), ("い", "い"), ("森", "もり")]),
+        ("取り扱う", [("取", "と"), ("り", "り"), ("扱", "あつか"), ("う", "う")]),
+        # A reading shared between kanji goes over them together.
+        ("大人", [("大人", "おとな")]),
+        ("君の color", [("君", "きみ"), ("の", "の"), (" color", " color")]),
+    ],
+)
+def test_segments_carry_furigana(line, pieces):
+    assert [(text, kana) for text, kana, _ in japanese.segments(line)] == pieces
+
+
+def test_segments_join_back_into_the_line():
+    line = "「さよなら」だけだった　Ｌｏｖｅ 夜に"
+    assert "".join(text for text, _, _ in japanese.segments(line)) == line

@@ -144,120 +144,6 @@ const fetchScore = async (playbackId) => {
   }
 };
 
-// Generated lyrics (see lyrics.py), shown when someone turns them on from a
-// phone. Fetched once per song; the mode and timing ride now_playing.
-let lyrics = null;
-let lyricsSong = null;
-// The version of the lyrics fetched (see LyricsManager.state), or null.
-let lyricsFetched = null;
-let lyricsMode = "off";
-let lyricsOffset = 0;
-// A line shows a beat before it is sung, to be read in time.
-const LYRICS_LEAD_S = 0.3;
-// In a break, the coming line shows once it is this close.
-const LYRICS_PREVIEW_S = 4;
-// A line timed to its end (lyrics timed word by word) stays up this long after.
-const LYRICS_LINGER_S = 1;
-const LYRICS_FIELDS = { on: "text", romaji: "romaji", kana: "kana" };
-
-// The line to sing at `time` and the one after it, each "" when there is none.
-const lyricsView = (lines, time, offset, field) => {
-  let i = -1;
-  while (i + 1 < lines.length && lines[i + 1].t + offset <= time + LYRICS_LEAD_S) i += 1;
-  const text = (k) => (k >= 0 && k < lines.length ? lines[k][field] || "" : "");
-  const current = text(i);
-  const over = i >= 0 && lines[i].end != null && time > lines[i].end + offset + LYRICS_LINGER_S;
-  if (current && !over) return { current, next: text(i + 1), index: i };
-  // Before the first line or in a break: only the coming line, once it is near.
-  const coming = lines[i + 1];
-  const near = coming && coming.t + offset - time <= LYRICS_PREVIEW_S;
-  return { current: "", next: near ? text(i + 1) : "", index: -1 };
-};
-
-const fetchLyrics = async (song) => {
-  try {
-    const response = await fetch(PikaraokeConfig.lyricsUrl);
-    const data = response.ok ? await response.json() : null;
-    if (song === lyricsSong) lyrics = data;
-  } catch (e) {
-    console.log("Lyrics unavailable", e);
-  }
-};
-
-const updateLyrics = (np) => {
-  const state = np.now_playing_lyrics || null;
-  const song = np.now_playing_url || null;
-  if (song !== lyricsSong) {
-    lyricsSong = song;
-    lyrics = null;
-    lyricsFetched = null;
-  }
-  lyricsMode = state ? state.mode : "off";
-  lyricsOffset = state ? state.offset || 0 : 0;
-  const version = state ? state.version ?? "found" : null;
-  if (song && state && state.status === "found" && lyricsFetched !== version) {
-    lyricsFetched = version;
-    fetchLyrics(song);
-  }
-  renderLyrics();
-};
-
-// How far through its words a line is at `time` (0-1), by their letters: each
-// word is [start, end, word], coloured in as it is sung.
-const wordProgress = (words, offset, time) => {
-  const total = words.reduce((sum, w) => sum + w[2].length, 0);
-  if (!total) return null;
-  let sung = 0;
-  for (const [start, end, word] of words) {
-    if (time >= end + offset) sung += word.length;
-    else if (time > start + offset) sung += (word.length * (time - start - offset)) / (end - start);
-    else break;
-  }
-  return Math.min(1, sung / total);
-};
-
-// Colour the current line in as it is sung: by its words' timings, or else
-// when a note chart says how far along it is.
-const wipeLine = (view, time) => {
-  const line = document.getElementById("lyrics-current");
-  if (!line) return;
-  let progress = null;
-  const words = view.index >= 0 ? lyrics.lines[view.index].words : null;
-  if (words && words.length) {
-    progress = wordProgress(words, lyricsOffset, time);
-  } else if (view.index >= 0 && typeof NoteGuide !== "undefined") {
-    const lines = lyrics.lines;
-    const start = lines[view.index].t + lyricsOffset;
-    const following = lines[view.index + 1];
-    const end = following ? following.t + lyricsOffset : start + 10;
-    progress = NoteGuide.lineProgress(start, end, time);
-  }
-  line.classList.toggle("wiping", progress !== null);
-  if (progress === null) return;
-  if (line.dataset.text !== view.current) line.dataset.text = view.current;
-  line.style.setProperty("--wipe", `${(progress * 100).toFixed(1)}%`);
-};
-
-const setLineText = (selector, text) => {
-  const $line = $(selector);
-  if ($line.text() !== text) $line.text(text);
-};
-
-// Runs ten times a second, so it touches the DOM only when something changed.
-const renderLyrics = () => {
-  const field = LYRICS_FIELDS[lyricsMode];
-  const show = Boolean(field && lyrics && lyricsSong);
-  if (show) {
-    const time = getVideoPlayer().currentTime;
-    const view = lyricsView(lyrics.lines, time, lyricsOffset, field);
-    setLineText("#lyrics-current", view.current);
-    setLineText("#lyrics-next", view.next);
-    wipeLine(view, time);
-  }
-  const overlay = document.getElementById("lyrics-overlay");
-  if (overlay && (overlay.style.display !== "none") !== show) $(overlay).toggle(show);
-};
-
 const endSong = async (reason = null, showScore = false) => {
   // Claim the playback up front: the score screen below can run for seconds, and
   // the server must be told which song ended, not which one is current by then.
@@ -533,7 +419,7 @@ const handleNowPlayingUpdate = (np) => {
   const video = getVideoPlayer();
 
   updateSubtitles(np.now_playing_subtitle_url, video);
-  updateLyrics(np);
+  if (typeof LyricsDisplay !== "undefined") LyricsDisplay.update(np);
   if (typeof NoteGuide !== "undefined") NoteGuide.update(np);
 
   if (np.now_playing_url && np.now_playing_url !== currentVideoUrl) {
@@ -661,7 +547,7 @@ const setupOverlayMenus = () => {
 const setupVideoPlayer = () => {
   $('#video-container').hide();
   const video = getVideoPlayer();
-  setInterval(renderLyrics, 100);
+  if (typeof LyricsDisplay !== "undefined") LyricsDisplay.start(() => video.currentTime);
   const lane = document.getElementById("note-lane");
   if (lane && typeof NoteGuide !== "undefined") NoteGuide.start(lane, () => video.currentTime);
   video.addEventListener("play", () => {
@@ -988,7 +874,6 @@ if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     isMediaPlaying, formatTime, parsePreferenceValue,
     handleNowPlayingUpdate, endSong, flashNotification,
-    lyricsView, wordProgress, renderLyrics,
     applyPreferenceUpdate, applyPreferencesReset,
     applyUIScale, effectiveUIScale,
     shouldBackgroundMediaPlay, getNextBgMusicSong,
@@ -1005,8 +890,6 @@ if (typeof module !== "undefined" && module.exports) {
         set currentVideoUrl(v) { currentVideoUrl = v; },
         get currentSubtitleUrl() { return currentSubtitleUrl; },
         set currentSubtitleUrl(v) { currentSubtitleUrl = v; },
-        get lyrics() { return lyrics; },
-        set lyrics(v) { lyrics = v; },
         get octopusInstance() { return octopusInstance; },
         set octopusInstance(v) { octopusInstance = v; },
         get nowPlaying() { return nowPlaying; },

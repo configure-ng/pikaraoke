@@ -307,7 +307,10 @@ def test_mode_and_timing_are_remembered_per_song(tmp_path):
 
     assert room.manager.state(SONG)["mode"] == "kana"
     assert room.manager.state(SONG)["offset"] == 7.0
-    assert room.manager.lines(SONG) == {"japanese": True, "lines": [{"t": 1, "text": "夜"}]}
+    assert room.manager.lines(SONG) == {
+        "japanese": True,
+        "lines": [{"t": 1, "text": "夜", "segments": [("夜", "よる", 4)]}],
+    }
 
 
 def test_the_version_changes_with_the_lyrics(tmp_path):

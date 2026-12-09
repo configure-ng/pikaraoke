@@ -31,6 +31,7 @@
   };
 </script>
 <script src="{{ url_for('static', filename='js/note-guide.js') }}"></script>
+<script src="{{ url_for('static', filename='js/lyrics-display.js') }}"></script>
 <script src="{{ url_for('static', filename='js/splash.js') }}"></script>
 {% endblock %} {% block body %}
 <div id="top-container" class="overlay">
@@ -115,10 +116,10 @@
   </video>
   {# The note guide: the melody's notes scrolling past, with each mic's pitch. #}
   <canvas id="note-lane" style="opacity: 0"></canvas>
-  {# Generated lyrics: the line to sing and the one after, when turned on. #}
+  {# Generated lyrics, when turned on: two rows, filled by lyrics-display.js. #}
   <div id="lyrics-overlay" style="display: none">
-    <div id="lyrics-current" class="lyrics-line"></div>
-    <div id="lyrics-next" class="lyrics-line"></div>
+    <div class="lyrics-line"></div>
+    <div class="lyrics-line"></div>
   </div>
 </div>
 
@@ -305,49 +306,62 @@
     --note-mic-3: var(--bulma-primary);
     --note-mic-4: var(--bulma-link);
   }
+  /* Between the note lane and the QR code. */
   #lyrics-overlay {
     position: absolute;
-    left: 50%;
-    bottom: 6vh;
-    transform: translateX(-50%);
-    width: 90vw;
-    text-align: center;
+    left: 6vw;
+    right: 6vw;
+    bottom: 24vh;
     pointer-events: none;
     font-family: "Hiragino Sans", "Noto Sans CJK JP", "Noto Sans JP", "Yu Gothic", "Meiryo", sans-serif;
+    font-size: 8.5vh;
+    --lyrics-sung: var(--bulma-info);
   }
+  /* The first row sits to the left and the second to the right. The height is
+     a row's with furigana, so a row without, or empty, does not move the other. */
   .lyrics-line {
-    display: block;
-    width: fit-content;
-    max-width: 100%;
-    margin: 0.3em auto 0;
-    padding: 0.1em 0.5em;
-    border-radius: 0.3em;
-    background: color-mix(in srgb, var(--bulma-black) 55%, transparent);
-    line-height: 1.3;
-    font-weight: 700;
-    text-shadow: 0 0 0.15em var(--bulma-black), 0 0 0.15em var(--bulma-black);
-  }
-  .lyrics-line:empty {
-    visibility: hidden;
-  }
-  #lyrics-current {
     position: relative;
+    display: flex;
+    align-items: flex-end;
+    width: fit-content;
+    height: 15vh;
+    white-space: pre;
+    line-height: 1.25;
+    font-weight: 800;
+  }
+  .lyrics-line:last-child {
+    margin-left: auto;
+  }
+  .lyrics-waiting,
+  .lyrics-sung {
+    paint-order: stroke fill;
+    stroke-linejoin: round;
+  }
+  .lyrics-waiting,
+  .lyrics-waiting rt {
     color: var(--bulma-white);
-    font-size: 5.5vh;
+    -webkit-text-stroke: 0.14em var(--bulma-black);
   }
-  /* The wipe: the same line in the sung colour laid over it, revealed from
-     the left as the line is sung. Only when the song has a note chart. */
-  #lyrics-current.wiping::after {
-    content: attr(data-text);
+  /* The sweep: the line as it looks sung, uncovered from the left up to
+     --sweep. The overhang takes in the outlines. */
+  .lyrics-sung {
     position: absolute;
-    inset: 0;
-    padding: inherit;
-    color: var(--bulma-warning);
-    clip-path: inset(0 calc(100% - var(--wipe, 0%)) 0 0);
+    left: 0;
+    bottom: 0;
+    visibility: hidden;
+    /* A layer of its own: Chromium otherwise leaves specks of the outlines
+       behind when the line changes. */
+    will-change: transform;
+    clip-path: inset(-1em calc(100% - var(--sweep, 0px)) -1em -1em);
   }
-  #lyrics-next {
-    color: color-mix(in srgb, var(--bulma-white) 65%, transparent);
-    font-size: 4vh;
+  .lyrics-sung,
+  .lyrics-sung rt {
+    color: var(--lyrics-sung);
+    -webkit-text-stroke: 0.14em var(--bulma-white);
+  }
+  .lyrics-line rt {
+    font-size: 0.42em;
+    line-height: 1.2;
   }
   #bg-video-container {
     z-index: 0;
