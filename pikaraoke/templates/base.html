@@ -722,6 +722,14 @@
           {# MSG: Navigation link for the page used to get new songs into the library. #}
           <span>{% trans %}Add New{% endtrans %}</span>
         </a>
+        {% if is_admin() %}
+        <a id="processing" class="navbar-item" href="{{ url_for('processing.processing') }}"
+          aria-label="{% trans %}Processing{% endtrans %}">
+          <span class="icon"><i class="ph ph-waveform"></i></span>
+          {# MSG: Navigation link to the admin page showing songs being made into karaoke tracks. #}
+          <span>{% trans %}Processing{% endtrans %}</span>
+        </a>
+        {% endif %}
         {# The person item: "Join in" (green tint) until named, then the name,
            set by JS from the cookie with no reload. #}
         <a id="current-user" class="navbar-item has-text-success js-open-identity" href="#"
@@ -743,7 +751,7 @@
       {# One hamburger at every width. The brand burger toggles this panel, and
          custom.css keeps the navbar in burger mode on desktop too, so the menu
          is identical on a phone and a desktop. The main nav (Home, Queue, Songs,
-         Add New) stays in the bar; everything else lives here. The pages you act
+         Add New, Processing) stays in the bar; everything else lives here. The pages you act
          on come first, then a divider and Info last as the "about this box" page. #}
       <div class="navbar-menu mr-0" id="menu">
         <div class="navbar-end">
@@ -767,11 +775,6 @@
             <span class="icon"><i class="ph ph-microphone-stage"></i></span>
             {# MSG: Menu link to the admin page listing singers, where they are merged and deleted. #}
             <span>{% trans %}Singers{% endtrans %}</span>
-          </a>
-          <a id="processing" class="navbar-item" href="{{ url_for('processing.processing') }}">
-            <span class="icon"><i class="ph ph-waveform"></i></span>
-            {# MSG: Menu link to the admin page showing songs being made into karaoke tracks. #}
-            <span>{% trans %}Processing{% endtrans %}</span>
           </a>
           {% endif %}
           <a id="settings" class="navbar-item" href="{{ url_for('settings.settings') }}">
