@@ -1,4 +1,5 @@
 {% extends 'base.html' %} {% block scripts %}
+{% include 'partials/lyrics_choice_script.html' %}
 <style>
 	/* --- Search result list ---------------------------------- */
 	ul.search_result_items {
@@ -133,11 +134,6 @@
 	.video-container video {
 		width: 100%;
 		height: 100%;
-	}
-	/* The download choices carry a line of help text; Bulma buttons are one line. */
-	.version-choice {
-		height: auto;
-		white-space: normal;
 	}
 	/* Overlays the dead player so the modal keeps its shape. */
 	#modal-video-error {
@@ -306,9 +302,7 @@
 			}
 			const $modal = $("#version-modal").addClass("is-active");
 			const close = function (version) {
-				lyricsSearchId++;
-				$("#lyrics-go").removeClass("is-loading");
-				$modal.removeClass("is-active").off(".version");
+				$modal.removeClass("is-active").off(".version .lyrics");
 				if (version === null) d.reject();
 				else d.resolve(version);
 			};
@@ -317,66 +311,17 @@
 				$("#lyrics-step").toggleClass("is-hidden", !shown);
 			};
 			showLyricsStep(false);
-			$("#lyrics-query").val(songName);
-			$("#lyrics-hits").empty();
 
 			$modal.on("click.version", "#version-as-is", function () { close({ karaoke: false }); });
 			$modal.on("click.version", "#version-karaoke", function () {
 				showLyricsStep(true);
-				searchLyrics();
+				window.chooseLyrics($modal, songName).done(function (lyrics) {
+					close(Object.assign({ karaoke: true }, lyrics));
+				});
 			});
 			$modal.on("click.version", "#lyrics-back", function () { showLyricsStep(false); });
-			$modal.on("click.version", "#lyrics-auto", function () { close({ karaoke: true }); });
-			$modal.on("click.version", "#lyrics-captions", function () {
-				close({ karaoke: true, lyrics_source: "captions" });
-			});
-			$modal.on("click.version", "#lyrics-hits button", function () {
-				close({ karaoke: true, lyrics_source: "lrclib", lrclib_id: $(this).data("id") });
-			});
-			$modal.on("click.version", "#lyrics-go", searchLyrics);
-			$modal.on("keydown.version", "#lyrics-query", function (e) {
-				// isComposing: Enter is also how Japanese input picks a word.
-				if (e.key === "Enter" && !e.originalEvent.isComposing) searchLyrics();
-			});
 			$modal.on("click.version", ".delete, .modal-background", function () { close(null); });
 			return d;
-		}
-
-		// Only the latest search's answer is shown.
-		let lyricsSearchId = 0;
-
-		function searchLyrics() {
-			const query = $("#lyrics-query").val().trim();
-			if (!query) return;
-			const searchId = ++lyricsSearchId;
-			const $hits = $("#lyrics-hits").empty();
-			const $go = $("#lyrics-go").addClass("is-loading");
-			const say = function (text) {
-				$hits.append($("<p class='is-size-7 has-text-grey'>").text(text));
-			};
-			$.get("{{ url_for('search_api.search_lyrics') }}", { q: query }).done(function (found) {
-				if (searchId !== lyricsSearchId) return;
-				// {# MSG: Shown when the lyrics database has no match for a search. #}
-				if (!found.length) say({{ _("No lyrics found. Try just the title and the artist.") | tojson }});
-				found.forEach(function (hit) {
-					const seconds = Math.round(hit.duration || 0);
-					const length = seconds ? Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0") : "";
-					$("<button type='button' class='button is-fullwidth is-justify-content-flex-start mb-1 version-choice'>")
-						.data("id", hit.id)
-						.append($("<span class='has-text-left is-flex-grow-1'>").append(
-							$("<span class='is-block'>").text(hit.title),
-							$("<span class='is-size-7'>").text(hit.artist)
-						))
-						.append($("<span class='is-size-7'>").text(length))
-						.appendTo($hits);
-				});
-			}).fail(function () {
-				if (searchId !== lyricsSearchId) return;
-				// {# MSG: Shown when the lyrics database could not be searched. #}
-				say({{ _("Could not search for lyrics.") | tojson }});
-			}).always(function () {
-				if (searchId === lyricsSearchId) $go.removeClass("is-loading");
-			});
 		}
 
 		// This POST only hands the song to the download worker, which runs yt-dlp
@@ -616,39 +561,7 @@
 				</button>
 			</div>
 			<div id="lyrics-step" class="is-hidden">
-				{# MSG: Heading of the choice of where the lyrics of a song being made karaoke come from. #}
-				<p class="title is-5">{% trans %}Where should the lyrics come from?{% endtrans %}</p>
-				<button id="lyrics-captions" class="button is-fullwidth is-justify-content-flex-start mb-3 version-choice">
-					<span class="icon is-medium"><i class="ph ph-closed-captioning is-size-4"></i></span>
-					<span class="has-text-left">
-						{# MSG: Choice of taking a song's lyrics from its video's subtitles. #}
-						<strong class="is-block">{% trans %}YouTube subtitles{% endtrans %}</strong>
-						{# MSG: Help text under the YouTube subtitles choice. #}
-						<span class="is-size-7">{% trans %}Made from the video's subtitles, or YouTube's automatic ones if it has none.{% endtrans %}</span>
-					</span>
-				</button>
-				<button id="lyrics-auto" class="button is-fullwidth is-justify-content-flex-start mb-3 version-choice">
-					<span class="icon is-medium"><i class="ph ph-magic-wand is-size-4"></i></span>
-					<span class="has-text-left">
-						{# MSG: Choice of letting PiKaraoke find a song's lyrics by itself. #}
-						<strong class="is-block">{% trans %}Choose for me{% endtrans %}</strong>
-						{# MSG: Help text under the choice of letting PiKaraoke find the lyrics. #}
-						<span class="is-size-7">{% trans %}The best lyrics found, or written down from the singing if there are none.{% endtrans %}</span>
-					</span>
-				</button>
-				{# MSG: Label of the search for a song's lyrics in an online lyrics database. #}
-				<label class="label" for="lyrics-query">{% trans %}Lyrics database{% endtrans %}</label>
-				<div class="field has-addons">
-					<div class="control is-expanded">
-						{# MSG: Placeholder of the lyrics database search box. #}
-						<input id="lyrics-query" class="input" type="text" autocomplete="off" placeholder="{{ _('Title and artist') }}" />
-					</div>
-					<div class="control">
-						{# MSG: Label, for screen readers, of the button which searches the lyrics database. #}
-						<button id="lyrics-go" class="button" aria-label="{{ _('Search lyrics') }}"><span class="icon"><i class="ph ph-magnifying-glass"></i></span></button>
-					</div>
-				</div>
-				<div id="lyrics-hits" class="mb-5"></div>
+				{% include 'partials/lyrics_choice.html' %}
 				{# MSG: Button which goes back to choosing between as is and make karaoke. #}
 				<button id="lyrics-back" class="button is-small">{% trans %}Back{% endtrans %}</button>
 			</div>

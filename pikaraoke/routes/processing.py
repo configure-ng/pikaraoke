@@ -106,6 +106,15 @@ def library_search():
 
 @processing_bp.route("/api/processing/make_karaoke", methods=["POST"])
 def make_karaoke():
-    """Make a song in the library karaoke, rather than play it as is."""
-    song = (request.get_json(silent=True) or {}).get("song", "")
-    return jsonify({"success": get_karaoke_instance().make_karaoke(song)})
+    """Make a song in the library karaoke, or make it again, with its lyrics
+    from a source picked as for a download (search_api)."""
+    body = request.get_json(silent=True) or {}
+    choice: dict | None = None
+    if body.get("lyrics_source") == "captions":
+        choice = {"source": "captions"}
+    elif body.get("lyrics_source") == "lrclib" and isinstance(body.get("lrclib_id"), int):
+        choice = {"source": "lrclib", "lrclib_id": body["lrclib_id"]}
+    elif body.get("lyrics_source"):
+        return jsonify({"success": False}), 400
+    done = get_karaoke_instance().make_karaoke(body.get("song", ""), choice)
+    return jsonify({"success": done})

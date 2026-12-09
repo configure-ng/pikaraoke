@@ -26,6 +26,8 @@ def app():
             ("/search", "search.search"),
             ("/info", "info.info"),
             ("/batch", "batch_song_renamer.browse"),
+            ("/make_karaoke", "processing.make_karaoke"),
+            ("/search_lyrics", "search_api.search_lyrics"),
         ],
     )
     # The rename route flashes, and flashing writes to the session.
@@ -786,3 +788,42 @@ class TestFolderLanding:
         body = _browse(client, app, self.ONLY_FOLDERS, "?view=folders&q=zzz").data.decode()
         assert 'id="song-filter"' in body
         assert 'id="browse-results"' in body
+
+
+class TestSongMenu:
+    """What a song's options menu offers, carried on the trigger that opens it."""
+
+    SONGS = ["/songs/As Is.mp4", "/songs/Karaoke.mp4"]
+
+    def _rows(self, client, app, admin=True, available=True):
+        k = _karaoke(app, self.SONGS, 100)
+        k.processing_manager.available = available
+        k.db.get_karaoke_paths.return_value = {"/songs/Karaoke.mp4"}
+        return _browse(client, app, admin=admin, k=k, query="?partial=1").get_data(as_text=True)
+
+    def test_an_admin_can_delete_and_process(self, client, app):
+        rows = self._rows(client, app)
+        assert rows.count("data-delete-url=") == 2
+        assert 'data-karaoke-label="Make karaoke"' in rows
+        assert 'data-karaoke-label="Reprocess"' in rows
+
+    def test_a_guest_can_do_neither(self, client, app):
+        rows = self._rows(client, app, admin=False)
+        assert "data-delete-url=" not in rows
+        assert "data-karaoke-label=" not in rows
+
+    def test_without_the_add_on_songs_can_only_be_deleted(self, client, app):
+        rows = self._rows(client, app, available=False)
+        assert "data-delete-url=" in rows
+        assert "data-karaoke-label=" not in rows
+
+    def test_deleting_stops_the_song_being_processed(self, client, app):
+        k = MagicMock()
+        k.is_song_in_use.return_value = False
+        with (
+            patch("pikaraoke.routes.files.get_karaoke_instance", return_value=k),
+            patch("pikaraoke.routes.files.flash"),
+        ):
+            client.post("/files/delete?song=/songs/a.mp4&referrer=/browse")
+        k.processing_manager.cancel.assert_called_once_with("/songs/a.mp4")
+        k.song_manager.delete.assert_called_once_with("/songs/a.mp4")  # pylint: disable=no-member

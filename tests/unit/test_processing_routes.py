@@ -110,4 +110,27 @@ def test_a_library_song_is_made_karaoke(k, host):
     reply = host.post("/api/processing/make_karaoke", json={"song": SONG})
 
     assert reply.get_json() == {"success": True}
-    k.make_karaoke.assert_called_once_with(SONG)
+    k.make_karaoke.assert_called_once_with(SONG, None)
+
+
+@pytest.mark.parametrize(
+    "picked, choice",
+    [
+        ({"lyrics_source": "captions"}, {"source": "captions"}),
+        ({"lyrics_source": "lrclib", "lrclib_id": 7}, {"source": "lrclib", "lrclib_id": 7}),
+    ],
+)
+def test_a_library_song_is_made_again_with_lyrics_picked(k, host, picked, choice):
+    k.make_karaoke.return_value = True
+
+    host.post("/api/processing/make_karaoke", json={"song": SONG, **picked})
+
+    k.make_karaoke.assert_called_once_with(SONG, choice)
+
+
+@pytest.mark.parametrize("picked", [{"lyrics_source": "lrclib"}, {"lyrics_source": "other"}])
+def test_a_malformed_lyrics_pick_is_refused(k, host, picked):
+    reply = host.post("/api/processing/make_karaoke", json={"song": SONG, **picked})
+
+    assert reply.status_code == 400
+    k.make_karaoke.assert_not_called()

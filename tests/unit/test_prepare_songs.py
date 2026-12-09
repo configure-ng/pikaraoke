@@ -153,6 +153,37 @@ def test_lyrics_picked_with_the_download_are_set_before_it_is_started_on():
     Karaoke.register_downloaded_song(k, "/songs/a.mp4", "abcdefghijk", True, choice)
 
     calls = [c[0] for c in k.mock_calls]
-    k.processing_manager.choose_lyrics.assert_called_once_with("/songs/a.mp4", choice)
+    k._choose_lyrics.assert_called_once_with("/songs/a.mp4", choice)
+    assert calls.index("_choose_lyrics") < calls.index("prepare_song")
+
+
+def test_a_picked_database_entry_goes_to_the_lookup_too():
+    k = MagicMock()
+
+    Karaoke._choose_lyrics(k, "/songs/a.mp4", {"source": "lrclib", "lrclib_id": 7})
+
+    k.processing_manager.choose_lyrics.assert_called_once()
     k.lyrics_manager.pick.assert_called_once_with("/songs/a.mp4", 7)
-    assert calls.index("lyrics_manager.pick") < calls.index("prepare_song")
+
+
+def test_a_song_made_again_has_its_lyrics_looked_up_again():
+    k = MagicMock()
+    k.processing_manager.available = True
+    k.processing_manager.status.return_value = "ready"
+    k.db.get_song_identity.return_value = (7, None)
+
+    assert Karaoke.make_karaoke(k, "/songs/a.mp4")
+
+    k._choose_lyrics.assert_called_once_with("/songs/a.mp4", {})
+    calls = [c[0] for c in k.mock_calls]
+    assert calls.index("db.forget_lyrics") < calls.index("prepare_song")
+
+
+def test_a_song_being_processed_is_not_started_again():
+    k = MagicMock()
+    k.processing_manager.available = True
+    k.processing_manager.status.return_value = "processing"
+    k.db.get_song_identity.return_value = (7, None)
+
+    assert not Karaoke.make_karaoke(k, "/songs/a.mp4")
+    k.db.forget_lyrics.assert_not_called()

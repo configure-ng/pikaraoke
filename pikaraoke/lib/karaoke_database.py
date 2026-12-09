@@ -549,6 +549,12 @@ class KaraokeDatabase:
             ).fetchone()
         return bool(row and row[0])
 
+    def get_karaoke_paths(self) -> set[str]:
+        """Every song picked to be made karaoke."""
+        with self._lock:
+            rows = self._conn.execute("SELECT file_path FROM songs WHERE karaoke = 1").fetchall()
+        return {row[0] for row in rows}
+
     def set_karaoke(self, file_path: str) -> None:
         """Pick a song to be made karaoke."""
         with self._lock, self._conn:

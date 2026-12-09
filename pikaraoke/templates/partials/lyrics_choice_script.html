@@ -1,0 +1,65 @@
+{# Apart from lyrics_choice.html, which a page includes in its content: a script there runs twice. #}
+<script>
+	(function () {
+		// Only the latest search's answer is shown.
+		let lyricsSearchId = 0;
+
+		function searchLyrics() {
+			const query = $("#lyrics-query").val().trim();
+			const searchId = ++lyricsSearchId;
+			const $hits = $("#lyrics-hits").empty();
+			const $go = $("#lyrics-go").toggleClass("is-loading", Boolean(query));
+			if (!query) return;
+			const say = function (text) {
+				$hits.append($("<p class='is-size-7 has-text-grey'>").text(text));
+			};
+			$.get("{{ url_for('search_api.search_lyrics') }}", { q: query }).done(function (found) {
+				if (searchId !== lyricsSearchId) return;
+				// {# MSG: Shown when the lyrics database has no match for a search. #}
+				if (!found.length) say({{ _("No lyrics found. Try just the title and the artist.") | tojson }});
+				found.forEach(function (hit) {
+					const seconds = Math.round(hit.duration || 0);
+					const length = seconds ? Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0") : "";
+					$("<button type='button' class='button is-fullwidth is-justify-content-flex-start mb-1 version-choice'>")
+						.data("id", hit.id)
+						.append($("<span class='has-text-left is-flex-grow-1'>").append(
+							$("<span class='is-block'>").text(hit.title),
+							$("<span class='is-size-7'>").text(hit.artist)
+						))
+						.append($("<span class='is-size-7'>").text(length))
+						.appendTo($hits);
+				});
+			}).fail(function () {
+				if (searchId !== lyricsSearchId) return;
+				// {# MSG: Shown when the lyrics database could not be searched. #}
+				say({{ _("Could not search for lyrics.") | tojson }});
+			}).always(function () {
+				if (searchId === lyricsSearchId) $go.removeClass("is-loading");
+			});
+		}
+
+		// Have someone pick where a song's lyrics come from, in a dialog which
+		// includes lyrics_choice.html. Resolves to the options /api/download and
+		// /api/processing/make_karaoke take. The dialog closes itself, and takes
+		// off the .lyrics handlers.
+		window.chooseLyrics = function ($modal, songName) {
+			const d = $.Deferred();
+			$("#lyrics-query").val(songName);
+			$modal.off(".lyrics");
+			$modal.on("click.lyrics", "#lyrics-auto", function () { d.resolve({}); });
+			$modal.on("click.lyrics", "#lyrics-captions", function () {
+				d.resolve({ lyrics_source: "captions" });
+			});
+			$modal.on("click.lyrics", "#lyrics-hits button", function () {
+				d.resolve({ lyrics_source: "lrclib", lrclib_id: $(this).data("id") });
+			});
+			$modal.on("click.lyrics", "#lyrics-go", searchLyrics);
+			$modal.on("keydown.lyrics", "#lyrics-query", function (e) {
+				// isComposing: Enter is also how Japanese input picks a word.
+				if (e.key === "Enter" && !e.originalEvent.isComposing) searchLyrics();
+			});
+			searchLyrics();
+			return d;
+		};
+	})();
+</script>

@@ -1,7 +1,8 @@
 {# One row-options modal per page, populated by bindSongOptions() in base.html
    from the three-dots trigger that opened it. Included by the song lists that
-   use it (Songs, Rankings). The Rename item is shown only when the trigger
-   carries an edit URL, which the template emits for admins alone. #}
+   use it (Songs, Rankings). The Rename, Reprocess and Delete items are
+   shown only when the trigger carries the data for them, which the Songs page
+   emits for admins alone. #}
 <div class="modal" id="song-options-modal">
 	<div class="modal-background"></div>
 	<div class="modal-card">
@@ -24,6 +25,16 @@
 				<span class="icon mr-2"><i class="ph ph-pencil-simple"></i></span>
 				{# MSG: Row-options menu item, admin only, which opens the rename page. #}
 				{% trans %}Rename{% endtrans %}
+			</a>
+			<a id="opt-karaoke" class="panel-block py-3" href="#">
+				<span class="icon mr-2"><i class="ph ph-arrow-counter-clockwise"></i></span>
+				{# The label is set from the song: base.html. #}
+				<span class="opt-karaoke-label"></span>
+			</a>
+			<a id="opt-delete" class="panel-block py-3 has-text-danger confirm-delete-file" href="#">
+				<span class="icon mr-2"><i class="ph ph-trash"></i></span>
+				{# MSG: Row-options menu item, admin only, which deletes the song from the library. #}
+				{% trans %}Delete{% endtrans %}
 			</a>
 		</section>
 	</div>

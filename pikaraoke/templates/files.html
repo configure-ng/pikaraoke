@@ -1,4 +1,5 @@
 {% extends 'base.html' %} {% block scripts %}
+{% if can_process %}{% include 'partials/lyrics_choice_script.html' %}{% endif %}
 <script>
 	$(function () {
 		loadSingerList();
@@ -23,6 +24,41 @@
 				const query = params.toString();
 				window.location.href = BROWSE_URL + (query ? "?" + query : "");
 			});
+
+		{% if can_process %}
+		// Make a song karaoke, or again, with lyrics picked here. Delegated and
+		// namespaced for SPA re-runs, as above.
+		$(document)
+			.off("click.karaoke")
+			.on("click.karaoke", "#opt-karaoke", function (e) {
+				e.preventDefault();
+				const $options = $("#song-options-modal").removeClass("is-active");
+				const song = decodeURIComponent($options.data("song"));
+				const $modal = $("#karaoke-modal").addClass("is-active").off(".karaokeclose");
+				const close = function () {
+					$modal.removeClass("is-active").off(".lyrics .karaokeclose");
+				};
+				$("#karaoke-title").text($("#song-options-title").text());
+				$modal.on("click.karaokeclose", ".delete, .modal-background", close);
+				window.chooseLyrics($modal, $("#song-options-title").text()).done(function (lyrics) {
+					close();
+					// {# MSG: Notification when a song could not be made karaoke, or processed again. #}
+					const failed = {{ _("Could not process the song") | tojson }};
+					$.ajax({
+						url: {{ url_for('processing.make_karaoke') | tojson }},
+						type: "POST",
+						contentType: "application/json",
+						data: JSON.stringify(Object.assign({ song: song }, lyrics)),
+					}).done(function (r) {
+						// {# MSG: Notification after a song is picked to be made karaoke, or processed again. #}
+						const started = {{ _("Processing the song. Follow it on the Processing page.") | tojson }};
+						showNotification(r.success ? started : failed, r.success ? "is-success" : "is-danger");
+					}).fail(function () {
+						showNotification(failed, "is-danger");
+					});
+				});
+			});
+		{% endif %}
 
 		// --- A-Z strip ----------------------------------------------------
 		// On a phone the strip is fixed, so it has to be told where to sit: it
@@ -536,4 +572,18 @@
 {% endif %}
 
 {% include 'partials/song_options_modal.html' %}
+{% if can_process %}
+<div class="modal" id="karaoke-modal">
+	<div class="modal-background"></div>
+	<div class="modal-card">
+		<header class="modal-card-head">
+			<p class="modal-card-title is-size-6 mb-0" id="karaoke-title"></p>
+			<button class="delete" aria-label="close"></button>
+		</header>
+		<section class="modal-card-body p-4">
+			{% include 'partials/lyrics_choice.html' %}
+		</section>
+	</div>
+</div>
+{% endif %}
 {% endblock %}

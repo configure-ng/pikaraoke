@@ -1,0 +1,34 @@
+{# Where a song's lyrics come from, for a dialog to include. lyrics_choice_script.html works it. #}
+{# MSG: Heading of the choice of where the lyrics of a song being made karaoke come from. #}
+<p class="title is-5">{% trans %}Where should the lyrics come from?{% endtrans %}</p>
+<button id="lyrics-captions" class="button is-fullwidth is-justify-content-flex-start mb-3 version-choice">
+	<span class="icon is-medium"><i class="ph ph-closed-captioning is-size-4"></i></span>
+	<span class="has-text-left">
+		{# MSG: Choice of taking a song's lyrics from its video's subtitles. #}
+		<strong class="is-block">{% trans %}YouTube subtitles{% endtrans %}</strong>
+		{# MSG: Help text under the YouTube subtitles choice. #}
+		<span class="is-size-7">{% trans %}Made from the video's subtitles, or YouTube's automatic ones if it has none.{% endtrans %}</span>
+	</span>
+</button>
+<button id="lyrics-auto" class="button is-fullwidth is-justify-content-flex-start mb-3 version-choice">
+	<span class="icon is-medium"><i class="ph ph-magic-wand is-size-4"></i></span>
+	<span class="has-text-left">
+		{# MSG: Choice of letting PiKaraoke find a song's lyrics by itself. #}
+		<strong class="is-block">{% trans %}Choose for me{% endtrans %}</strong>
+		{# MSG: Help text under the choice of letting PiKaraoke find the lyrics. #}
+		<span class="is-size-7">{% trans %}The best lyrics found, or written down from the singing if there are none.{% endtrans %}</span>
+	</span>
+</button>
+{# MSG: Label of the search for a song's lyrics in an online lyrics database. #}
+<label class="label" for="lyrics-query">{% trans %}Lyrics database{% endtrans %}</label>
+<div class="field has-addons">
+	<div class="control is-expanded">
+		{# MSG: Placeholder of the lyrics database search box. #}
+		<input id="lyrics-query" class="input" type="text" autocomplete="off" placeholder="{{ _('Title and artist') }}" />
+	</div>
+	<div class="control">
+		{# MSG: Label, for screen readers, of the button which searches the lyrics database. #}
+		<button id="lyrics-go" class="button" aria-label="{{ _('Search lyrics') }}"><span class="icon"><i class="ph ph-magnifying-glass"></i></span></button>
+	</div>
+</div>
+<div id="lyrics-hits" class="mb-5"></div>

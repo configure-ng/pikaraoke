@@ -194,6 +194,7 @@ def browse():
     page_href = url_for("files.browse", **args.to_dict())
 
     admin = is_admin()
+    can_process = admin and k.processing_manager.available
     context = {
         "page": page,
         "per_page": results_per_page,
@@ -217,6 +218,9 @@ def browse():
         "title": _("Songs"),
         "songs": songs[start_index : start_index + results_per_page],
         "admin": admin,
+        # Whether songs can be made karaoke from here, and those that already are.
+        "can_process": can_process,
+        "karaoke_paths": k.db.get_karaoke_paths() if can_process else set(),
         "current_url": current_url,
         "view": "favourites" if in_favourites else ("folders" if in_folders else ""),
         "folder": folder,
@@ -249,6 +253,7 @@ def delete_file(query):
             "is-danger",
         )
     else:
+        k.processing_manager.cancel(song_path)
         try:
             k.song_manager.delete(song_path)
         except OSError as e:

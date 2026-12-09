@@ -896,3 +896,9 @@ td {
 .is-hidden {
   display: none !important;
 }
+
+/* Choices which carry a line of help text; Bulma buttons are one line. */
+.version-choice {
+  height: auto;
+  white-space: normal;
+}

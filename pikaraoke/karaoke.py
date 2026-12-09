@@ -1010,14 +1010,25 @@ class Karaoke:
         background; songs queued to sing are done first."""
         self.make_all_charts()
 
-    def make_karaoke(self, song_path: str) -> bool:
-        """Pick a song in the library to be made karaoke, and start on it."""
+    def make_karaoke(self, song_path: str, lyrics_choice: dict | None = None) -> bool:
+        """Make a song in the library karaoke, or make it again if it already is:
+        its lyrics looked up and timed anew, from the source picked if one was.
+        Not one being processed right now, whose run would overwrite the choice."""
         if not self.processing_manager.available or self.db.get_song_identity(song_path)[0] is None:
             return False
+        if self.processing_manager.status(song_path) == "processing":
+            return False
         self.db.set_karaoke(song_path)
+        self.db.forget_lyrics(song_path)
+        self._choose_lyrics(song_path, lyrics_choice or {})
         self.prepare_song(song_path)
         self.update_now_playing_socket()
         return True
+
+    def _choose_lyrics(self, song_path: str, lyrics_choice: dict) -> None:
+        self.processing_manager.choose_lyrics(song_path, lyrics_choice)
+        if "lrclib_id" in lyrics_choice:
+            self.lyrics_manager.pick(song_path, lyrics_choice["lrclib_id"])
 
     def _queue_position(self, song_path: str) -> int | None:
         """Where a song is in the singing queue, or None if it is not queued."""
@@ -1064,9 +1075,7 @@ class Karaoke:
         if karaoke and self.processing_manager.available:
             self.db.set_karaoke(song_path)
             if lyrics_choice:
-                self.processing_manager.choose_lyrics(song_path, lyrics_choice)
-                if "lrclib_id" in lyrics_choice:
-                    self.lyrics_manager.pick(song_path, lyrics_choice["lrclib_id"])
+                self._choose_lyrics(song_path, lyrics_choice)
             self.prepare_song(song_path)
         if self.socketio:
             self.socketio.emit(
