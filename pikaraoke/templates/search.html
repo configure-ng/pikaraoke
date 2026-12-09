@@ -431,6 +431,8 @@
 		});
 
 		const previewModal = document.getElementById("modal-js-example");
+		// Only there with results to preview.
+		if (!previewModal) return;
 		const previewVideo = document.getElementById("modal-video");
 		const previewContent = previewModal.querySelector(".modal-content");
 		const previewCloseButton = previewModal.querySelector(".modal-close");
@@ -731,4 +733,4 @@
 		</div>
 	</div>
 </div>
-{% else %} {% endif %} {% endblock %}
+{% endif %} {% endblock %}
