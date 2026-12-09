@@ -69,8 +69,6 @@ class PlaybackController:
     start_requested: bool = False
     _deadline: float | None = None
     _paused_at: float | None = None
-    # Start watchdog: set while play_file waits for the client to confirm a start.
-    _start_watchdog_started_at: float | None = None
     _last_progress_at: float | None = None
     _last_progress_sig: tuple[int, int] | None = None
 
@@ -188,7 +186,6 @@ class PlaybackController:
             True if a start was confirmed, False if the wait ended without one.
         """
         started_at = time.monotonic()
-        self._start_watchdog_started_at = started_at
         self._last_progress_at = started_at
         self._last_progress_sig = None
         playback_id = self.playback_id
@@ -209,7 +206,6 @@ class PlaybackController:
                 logging.warning("No start reported and no transcode progress")
                 break
             time.sleep(0.5)
-        self._start_watchdog_started_at = None
         self._last_progress_at = None
         self._last_progress_sig = None
         return self.is_playing

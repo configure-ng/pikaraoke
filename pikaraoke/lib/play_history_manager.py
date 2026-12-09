@@ -382,6 +382,7 @@ class PlayHistoryManager:
         cursor = self.db.execute("DELETE FROM sessions WHERE uuid = ?", (session_uuid,))
         if cursor.rowcount == 0:
             return False
+        self._forget_deleted_play()
         # Deleting the active session leaves none active, so the name on display
         # has to come down.
         self._announce_session_change()
@@ -710,6 +711,7 @@ class PlayHistoryManager:
     def delete_play(self, play_id: int) -> bool:
         """Delete a single play from the log."""
         cursor = self.db.execute("DELETE FROM plays WHERE id = ?", (play_id,))
+        self._forget_deleted_play()
         return cursor.rowcount > 0
 
     def clear_session_plays(self, session_uuid: str) -> bool:

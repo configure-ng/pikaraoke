@@ -1312,6 +1312,20 @@ class TestClearHistory:
 
         assert [p["performer"] for p in history.get_plays()] == ["Alice"]
 
+    @pytest.mark.parametrize("delete", ["play", "session"])
+    def test_deleting_the_play_in_flight_forgets_it(self, history, events, song_id, delete):
+        """The song on screen still records a play once it restarts in a new key."""
+        history.record_play(song_id, None, "Alice", "A Song")
+        if delete == "play":
+            history.delete_play(history.get_plays()[0]["id"])
+        else:
+            history.delete_session(history.get_current_session()["uuid"])
+        events.emit("song_ended", "transpose")
+
+        history.record_play(song_id, None, "Alice", "A Song")
+
+        assert [p["performer"] for p in history.get_plays()] == ["Alice"]
+
     def test_reset_removes_every_session_and_play(self, history, song_id):
         history.start_session("One")
         history.record_play(song_id, None, "Alice", "A Song")

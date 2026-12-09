@@ -524,6 +524,16 @@ class TestRosterMergeDelete:
         singers.get_or_create("Dave")
         assert singers.merge("Dave", "dave") is False
 
+    def test_names_merged_into_a_loser_move_on_to_the_survivor(self, singers, add_play):
+        add_play("Dvae")
+        add_play("Davy")
+        singers.get_or_create("Dave")
+        singers.merge("Dvae", "Davy")
+
+        singers.merge("Davy", "Dave")
+
+        assert singers.merged_into_name("Dvae") == "Dave"
+
     def test_merge_refuses_a_tombstone_operand(self, singers, add_play):
         add_play("Dvae")
         singers.get_or_create("Dave")

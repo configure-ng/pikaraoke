@@ -206,65 +206,6 @@ class TestITunesProvider:
         assert results[0]["year"] == ""
 
 
-class TestITunesProviderLookup:
-    """Tests for ITunesProvider.lookup()."""
-
-    @patch("pikaraoke.lib.metadata_providers.requests.get")
-    def test_lookup_prefers_exact_artist_match(self, mock_get):
-        mock_get.return_value.status_code = 200
-        mock_get.return_value.json.return_value = {
-            "resultCount": 2,
-            "results": [
-                {
-                    "wrapperType": "track",
-                    "artistName": "Queen & David Bowie",
-                    "trackName": "Under Pressure",
-                    "releaseDate": "1981-01-01T00:00:00Z",
-                    "primaryGenreName": "Rock",
-                },
-                {
-                    "wrapperType": "track",
-                    "artistName": "Queen",
-                    "trackName": "Under Pressure",
-                    "releaseDate": "1981-01-01T00:00:00Z",
-                    "primaryGenreName": "Rock",
-                },
-            ],
-        }
-        provider = ITunesProvider()
-        result = provider.lookup("Queen", "Under Pressure")
-        assert result is not None
-        assert result["artist"] == "Queen"
-
-    @patch("pikaraoke.lib.metadata_providers.requests.get")
-    def test_lookup_returns_first_when_no_exact_match(self, mock_get):
-        mock_get.return_value.status_code = 200
-        mock_get.return_value.json.return_value = {
-            "resultCount": 1,
-            "results": [
-                {
-                    "wrapperType": "track",
-                    "artistName": "Queen & David Bowie",
-                    "trackName": "Under Pressure",
-                    "releaseDate": "1981-01-01T00:00:00Z",
-                    "primaryGenreName": "Rock",
-                },
-            ],
-        }
-        provider = ITunesProvider()
-        result = provider.lookup("Queen", "Under Pressure")
-        assert result is not None
-        assert result["artist"] == "Queen & David Bowie"
-
-    @patch("pikaraoke.lib.metadata_providers.requests.get")
-    def test_lookup_returns_none_on_empty(self, mock_get):
-        mock_get.return_value.status_code = 200
-        mock_get.return_value.json.return_value = {"resultCount": 0, "results": []}
-        provider = ITunesProvider()
-        result = provider.lookup("Nobody", "Nothing")
-        assert result is None
-
-
 class TestITunesProviderRetry:
     """Tests for ITunesProvider retry behavior."""
 
@@ -338,14 +279,6 @@ class TestITunesProviderRetry:
         results = provider.search("Queen")
         assert results == []
         assert mock_get.call_count == 1
-
-    @patch("pikaraoke.lib.metadata_providers.time.sleep")
-    @patch("pikaraoke.lib.metadata_providers.requests.get")
-    def test_lookup_defaults_to_max_retries(self, mock_get, mock_sleep, provider):
-        mock_get.return_value.status_code = 429
-        provider.lookup("Queen", "Under Pressure")
-        # initial + ITUNES_MAX_RETRIES retries
-        assert mock_get.call_count == ITUNES_MAX_RETRIES + 1
 
 
 class TestGetProvider:

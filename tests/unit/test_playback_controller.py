@@ -652,7 +652,6 @@ class TestPlaybackControllerStartWatchdog:
 
         assert pc._wait_for_start() is True
         # It bailed out on the first check and left no watchdog state behind.
-        assert pc._start_watchdog_started_at is None
         assert pc._last_progress_sig is None
 
     def test_keeps_waiting_past_the_stall_window_while_ffmpeg_progresses(

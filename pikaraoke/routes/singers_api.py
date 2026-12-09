@@ -14,6 +14,23 @@ _ = flask_babel.gettext
 singers_api_bp = Blueprint("singers_api", __name__)
 
 
+def clean_singer_name(raw: str, field: str) -> str:
+    """Normalise and bound a singer name: the one rule for every name a guest gives."""
+    name = normalize_name(raw)
+    if not name:
+        # MSG: Error when a singer gives no name, to queue, star or rename.
+        raise ValidationError(_("A name is required"), field)
+    if len(name) > SINGER_NAME_MAX_LENGTH:
+        # MSG: Error when a singer's name is longer than the limit.
+        raise ValidationError(
+            _("Name must be %(max)d characters or fewer", max=SINGER_NAME_MAX_LENGTH), field
+        )
+    if "<" in name or ">" in name:
+        # MSG: Error when a singer name contains disallowed HTML angle brackets
+        raise ValidationError(_("Invalid singer name"), field)
+    return name
+
+
 class FavouriteForm(Schema):
     song = fields.String(required=True, metadata={"description": "Path to the song file"})
     starred = fields.Boolean(required=True, metadata={"description": "Desired favourite state"})
@@ -23,21 +40,8 @@ class FavouriteForm(Schema):
 
     @post_load
     def clean_name(self, data, **kwargs):
-        # Same normalisation as a queue add, so a star and a play agree on a name.
-        name = normalize_name(data["song_added_by"])
-        if not name:
-            # MSG: Error when a song is favourited without a name.
-            raise ValidationError(_("A name is required"), "song_added_by")
-        if len(name) > SINGER_NAME_MAX_LENGTH:
-            # MSG: Error when a favouriting name is longer than the limit.
-            raise ValidationError(
-                _("Name must be %(max)d characters or fewer", max=SINGER_NAME_MAX_LENGTH),
-                "song_added_by",
-            )
-        if "<" in name or ">" in name:
-            # MSG: Error when a singer name contains disallowed HTML angle brackets
-            raise ValidationError(_("Invalid singer name"), "song_added_by")
-        data["song_added_by"] = name
+        # Same rule as a queue add, so a star and a play agree on a name.
+        data["song_added_by"] = clean_singer_name(data["song_added_by"], "song_added_by")
         return data
 
 
@@ -65,23 +69,6 @@ def set_favourite(form):
     return jsonify({"success": True, "starred": form["starred"]})
 
 
-def _clean_singer_name(raw: str, field: str) -> str:
-    """Normalise and bound a singer name, the same rule the queue add applies."""
-    name = normalize_name(raw)
-    if not name:
-        # MSG: Error when a rename is submitted without a new name.
-        raise ValidationError(_("A name is required"), field)
-    if len(name) > SINGER_NAME_MAX_LENGTH:
-        # MSG: Error when a renaming name is longer than the limit.
-        raise ValidationError(
-            _("Name must be %(max)d characters or fewer", max=SINGER_NAME_MAX_LENGTH), field
-        )
-    if "<" in name or ">" in name:
-        # MSG: Error when a singer name contains disallowed HTML angle brackets
-        raise ValidationError(_("Invalid singer name"), field)
-    return name
-
-
 class RenameForm(Schema):
     old_name = fields.String(required=True, metadata={"description": "The singer's current name"})
     new_name = fields.String(required=True, metadata={"description": "The name to move to"})
@@ -92,7 +79,7 @@ class RenameForm(Schema):
         # the same canonical form but not the blank/length refusal -- a bad old
         # name simply fails that match.
         data["old_name"] = normalize_name(data["old_name"])
-        data["new_name"] = _clean_singer_name(data["new_name"], "new_name")
+        data["new_name"] = clean_singer_name(data["new_name"], "new_name")
         return data
 
 

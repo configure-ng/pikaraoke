@@ -275,6 +275,15 @@ class TestAsIsOrKaraoke:
             "https://www.youtube.com/watch?v=dQw4w9WgXcQ", False, "Tester", "T", True, None
         )
 
+    @patch("pikaraoke.routes.search_api.get_karaoke_instance")
+    def test_the_name_is_tidied_as_a_queue_add_tidies_it(self, mock_get_instance, api_client):
+        body = {"song_url": "dQw4w9WgXcQ", "song_title": "T", "song_added_by": "  Ann\u200b  Lee "}
+
+        api_client.post("/api/download", json=body)
+
+        args = mock_get_instance.return_value.download_manager.queue_download.call_args.args
+        assert args[2] == "Ann Lee"
+
     @pytest.mark.parametrize(
         "picked, choice",
         [

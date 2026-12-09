@@ -119,3 +119,37 @@ class TestClearPreferencesBroadcast:
 
         assert response.get_json() == [False, "Error"]
         route_mocks["broadcast"].assert_not_called()
+
+
+class TestChangePreferencesValidation:
+    """Only real settings, and only values of their kind, reach the config."""
+
+    @pytest.mark.parametrize(
+        "pref, val",
+        [
+            ("playback_controller", "x"),  # not a setting, but a Karaoke attribute
+            ("volume", "loud"),
+            ("autoplay", "1"),
+            ("limit_user_songs_by", "True"),
+        ],
+    )
+    def test_a_bad_setting_is_refused(self, client, route_mocks, pref, val):
+        assert (
+            client.post("/api/change_preferences", data={"pref": pref, "val": val}).status_code
+            == 422
+        )
+        route_mocks["karaoke"].preferences.set.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "pref, val",
+        [
+            ("volume", "0.5"),
+            ("autoplay", "False"),
+            ("preferred_language", "de_DE"),
+            ("genius_token", ""),
+        ],
+    )
+    def test_a_good_setting_is_stored(self, client, route_mocks, pref, val):
+        route_mocks["karaoke"].preferences.set.return_value = (True, "ok")
+        client.post("/api/change_preferences", data={"pref": pref, "val": val})
+        route_mocks["karaoke"].preferences.set.assert_called_once_with(pref, val)

@@ -5,11 +5,11 @@ from urllib.parse import unquote
 import flask_babel
 from flask import Response, jsonify
 from flask_smorest import Blueprint
-from marshmallow import Schema, ValidationError, fields, post_load
+from marshmallow import Schema, fields, post_load
 
 from pikaraoke.lib.auth import public
 from pikaraoke.lib.current_app import broadcast_event, get_karaoke_instance
-from pikaraoke.lib.singer_manager import SINGER_NAME_MAX_LENGTH, normalize_name
+from pikaraoke.routes.singers_api import clean_singer_name
 
 _ = flask_babel.gettext
 
@@ -36,20 +36,7 @@ class EnqueueForm(Schema):
     def clean_name(self, data, **kwargs):
         # Normalise so the queued name, the play's performer and the singer row
         # all agree on one form.
-        name = normalize_name(data["song_added_by"])
-        if not name:
-            # MSG: Error when a song is queued without a name
-            raise ValidationError(_("A name is required"), "song_added_by")
-        if len(name) > SINGER_NAME_MAX_LENGTH:
-            # MSG: Error when a queued name is longer than the limit.
-            raise ValidationError(
-                _("Name must be %(max)d characters or fewer", max=SINGER_NAME_MAX_LENGTH),
-                "song_added_by",
-            )
-        if "<" in name or ">" in name:
-            # MSG: Error when a singer name contains disallowed HTML angle brackets
-            raise ValidationError(_("Invalid singer name"), "song_added_by")
-        data["song_added_by"] = name
+        data["song_added_by"] = clean_singer_name(data["song_added_by"], "song_added_by")
         return data
 
 
@@ -100,13 +87,7 @@ def add_random(amount):
 def reorder(form):
     """Handle drag-and-drop reordering of the queue."""
     k = get_karaoke_instance()
-    try:
-        success = k.queue_manager.reorder(form["old_index"], form["new_index"])
-        return jsonify({"success": success})
-    except (ValueError, IndexError):
-        pass
-
-    return jsonify({"success": False})
+    return jsonify({"success": k.queue_manager.reorder(form["old_index"], form["new_index"])})
 
 
 @queue_api_bp.route("/api/queue/edit", methods=["POST"])
@@ -206,7 +187,8 @@ def delete_download_error(error_id):
     k = get_karaoke_instance()
     if k.download_manager.remove_error(error_id):
         return jsonify({"success": True})
-    return jsonify({"success": False, "error": "Error not found"}), 404
+    # MSG: Error when a failed download is no longer in the list.
+    return jsonify({"success": False, "error": _("Error not found")}), 404
 
 
 @queue_api_bp.route("/api/queue/downloads/errors/<error_id>/retry", methods=["POST"])
@@ -216,4 +198,5 @@ def retry_download_error(error_id):
     k = get_karaoke_instance()
     if k.download_manager.retry_error(error_id):
         return jsonify({"success": True})
-    return jsonify({"success": False, "error": "Error not found"}), 404
+    # MSG: Error when a failed download is no longer in the list.
+    return jsonify({"success": False, "error": _("Error not found")}), 404

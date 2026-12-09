@@ -8,8 +8,8 @@ from marshmallow import Schema, ValidationError, fields, validate, validates_sch
 from pikaraoke.lib.auth import public
 from pikaraoke.lib.current_app import get_karaoke_instance
 from pikaraoke.lib.lrclib import search_lrclib
-from pikaraoke.lib.singer_manager import SINGER_NAME_MAX_LENGTH
 from pikaraoke.lib.youtube_dl import canonical_youtube_url, get_stream_url
+from pikaraoke.routes.singers_api import clean_singer_name
 
 _ = flask_babel.gettext
 
@@ -46,9 +46,7 @@ class LyricsQuery(Schema):
 class DownloadBody(Schema):
     song_url = fields.String(required=True, metadata={"description": "YouTube URL to download"})
     song_added_by = fields.String(
-        required=True,
-        validate=validate.Length(max=SINGER_NAME_MAX_LENGTH),
-        metadata={"description": "Name of the user requesting the download"},
+        required=True, metadata={"description": "Name of the user requesting the download"}
     )
     song_title = fields.String(
         required=True, metadata={"description": "Display title for the song"}
@@ -77,14 +75,8 @@ class DownloadBody(Schema):
 
     @validates_schema
     def check_fields(self, data, **kwargs):
-        name = data["song_added_by"]
-        # Whitespace-only is blank: it would be truthy everywhere the name is read.
-        if not name.strip():
-            # MSG: Error when a download is requested without a name
-            raise ValidationError(_("A name is required"), "song_added_by")
-        if "<" in name or ">" in name:
-            # MSG: Error when a singer name contains disallowed HTML angle brackets
-            raise ValidationError(_("Invalid singer name"), "song_added_by")
+        # The rule a queue add applies, as the download may queue the song.
+        data["song_added_by"] = clean_singer_name(data["song_added_by"], "song_added_by")
         if (data["lyrics_source"] == "lrclib") != (data["lrclib_id"] is not None):
             raise ValidationError("lrclib_id goes with the lrclib source", "lrclib_id")
         data["song_url"] = _validate_youtube_target(data["song_url"], "song_url")

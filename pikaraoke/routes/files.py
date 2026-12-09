@@ -48,6 +48,14 @@ def _results_per_page(server_default: int, options: list[int]) -> int:
     return chosen if chosen in options else server_default
 
 
+def _modified_time(song_path: str) -> float:
+    """When a song was last written; 0 for one deleted since the library was read."""
+    try:
+        return os.path.getmtime(song_path)
+    except OSError:
+        return 0.0
+
+
 def _format_icon(song_path: str, db_format: str | None) -> str | None:
     """Return the format icon filename (without extension) for a song, or None."""
     if youtube_id_suffix(song_path):
@@ -141,7 +149,7 @@ def browse():
         sort = "az"
     if sort in ("date", "date_asc"):
         # getmtime() ascending is oldest-first; the default date sort reverses it.
-        songs = sorted(available_songs, key=lambda x: os.path.getmtime(x))
+        songs = sorted(available_songs, key=_modified_time)
         if sort == "date":
             songs.reverse()
     else:

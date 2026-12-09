@@ -53,10 +53,8 @@ EXPECTED_PUBLIC_ENDPOINTS = {
     "stream.stream_bg_video",
     "stream.stream_full",
     "stream.stream_init",
-    "stream.stream_main",
     "stream.stream_playlist",
     "stream.stream_progressive_mp4",
-    "stream.stream_segment",
     "stream.stream_segment_m4s",
     "stream.stream_subtitle",
 }

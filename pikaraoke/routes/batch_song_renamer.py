@@ -130,7 +130,10 @@ def browse():
     site_name = get_site_name()
     show_all_songs = request.args.get("show_all_songs") == "true"
 
-    page = int(request.args.get("page", 1))
+    try:
+        page = max(int(request.args.get("page", 1)), 1)
+    except ValueError:
+        page = 1
 
     # MSG: Title of the button to accept the suggested name
     _("Accept suggested name")
@@ -148,6 +151,7 @@ def browse():
 @batch_song_renamer_bp.route("/api/batch-song-renamer/get-all-songs/<int:page>", methods=["GET"])
 def get_all_songs(page):
     """Get all songs with suggested renames."""
+    page = max(page, 1)
     start_index = (page - 1) * RESULTS_PER_PAGE
 
     k = get_karaoke_instance()

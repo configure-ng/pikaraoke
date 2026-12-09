@@ -88,10 +88,6 @@ class MetadataProvider(Protocol):
         """Search for tracks. Returns [{artist, title, year, genre, source}]."""
         ...
 
-    def lookup(self, artist: str, title: str) -> dict | None:
-        """Single best match for enrichment. Returns {artist, title, year, genre, source} or None."""
-        ...
-
 
 class ITunesProvider:
     """Search the iTunes Search API for track metadata."""
@@ -194,23 +190,6 @@ class ITunesProvider:
             ]
 
         return []
-
-    def lookup(self, artist: str, title: str, max_retries: int = ITUNES_MAX_RETRIES) -> dict | None:
-        """Single best match for a known artist/title pair.
-
-        Defaults to ITUNES_MAX_RETRIES since lookup is typically called from
-        background enrichment where latency is not a concern.
-        """
-        results = self.search(f"{artist} {title}", limit=5, max_retries=max_retries)
-        if not results:
-            return None
-
-        artist_lower = artist.lower()
-        # Prefer exact artist match
-        for r in results:
-            if r["artist"].lower() == artist_lower:
-                return r
-        return results[0]
 
 
 def get_provider(preferences, country: str | None = None) -> MetadataProvider:

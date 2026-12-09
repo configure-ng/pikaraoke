@@ -15,11 +15,11 @@ from flask import (
 )
 from flask_smorest import Blueprint
 
-_ = flask_babel.gettext
-
 from pikaraoke.lib.auth import public
 from pikaraoke.lib.current_app import get_karaoke_instance
 from pikaraoke.lib.file_resolver import FileResolver, get_tmp_dir
+
+_ = flask_babel.gettext
 
 stream_bp = Blueprint("stream", __name__)
 
@@ -87,38 +87,6 @@ def stream_init(filename):
         return send_file(init_path, mimetype="video/mp4")
     else:
         return Response("Init file not found", status=404)
-
-
-# Legacy .ts support for backward compatibility
-@stream_bp.route("/stream/<filename>.ts")
-@public
-def stream_segment(filename):
-    """Serve HLS segment file (MPEG-TS)."""
-    # Security: prevent directory traversal
-    if ".." in filename or "/" in filename:
-        return Response("Invalid segment", status=400)
-
-    segment_path = os.path.join(get_tmp_dir(), f"{filename}.ts")
-
-    if os.path.exists(segment_path):
-        return send_file(segment_path, mimetype="video/mp2t")
-    else:
-        return Response(f"Segment not found: {filename}.ts", status=404)
-
-
-# Main streaming route - serves HLS or progressive MP4 based on file extension
-@stream_bp.route("/stream/<id>")
-@public
-def stream_main(id):
-    """Route streaming request to HLS or progressive MP4."""
-    # Check if it's an HLS request (.m3u8) or MP4 request (.mp4)
-    if request.path.endswith(".m3u8"):
-        return stream_playlist(id.replace(".m3u8", ""))
-    elif request.path.endswith(".mp4"):
-        return stream_progressive_mp4(id.replace(".mp4", ""))
-    else:
-        # Fallback: try HLS first
-        return stream_playlist(id)
 
 
 # Progressive MP4 streaming with init.mp4 + segments concatenation

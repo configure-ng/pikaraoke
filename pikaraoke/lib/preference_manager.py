@@ -124,7 +124,7 @@ class PreferenceManager:
             pref = self._config_obj.get(section, preference)
             if isinstance(default_value, str):
                 return pref
-            return self._convert_value(pref)
+            return self.convert_value(pref)
         except (configparser.NoOptionError, ValueError):
             return default_value
 
@@ -155,7 +155,7 @@ class PreferenceManager:
             # Only user preferences map to attributes; other sections would invent them.
             if self._target is not None and section == "USERPREFERENCES":
                 default = self.DEFAULTS.get(preference)
-                typed_val = str(val) if isinstance(default, str) else self._convert_value(val)
+                typed_val = str(val) if isinstance(default, str) else self.convert_value(val)
                 setattr(self._target, preference, typed_val)
 
             return (True, _("Your preferences were changed successfully"))
@@ -183,7 +183,8 @@ class PreferenceManager:
             logging.error(f"Failed to clear preferences: {e}")
             return (False, _("Something went wrong! Your preferences were not cleared"))
 
-    def _convert_value(self, val: Any) -> Any:
+    @staticmethod
+    def convert_value(val: Any) -> Any:
         """Convert a string to bool/int/float if applicable, otherwise return as-is."""
         if not isinstance(val, str):
             return val

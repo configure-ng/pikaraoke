@@ -2,9 +2,7 @@
 
 import os
 
-raspi_wifi_config_ip: str = "10.0.0.1"
 raspi_wifi_conf_file: str = "/etc/raspiwifi/raspiwifi.conf"
-raspi_wifi_config_installed: bool = os.path.exists(raspi_wifi_conf_file)
 
 
 def get_raspi_wifi_conf_vals() -> tuple[str, str, str, str]:
@@ -19,8 +17,6 @@ def get_raspi_wifi_conf_vals() -> tuple[str, str, str, str]:
         - https://github.com/jasbur/RaspiWiFi/blob/master/initial_setup.py
         - https://github.com/jasbur/RaspiWiFi/blob/master/libs/reset_device/static_files/raspiwifi.conf
     """
-    f = open(raspi_wifi_conf_file, "r")
-
     # Define default values.
     server_port = "80"
     ssid_prefix = "RaspiWiFi Setup"
@@ -28,7 +24,9 @@ def get_raspi_wifi_conf_vals() -> tuple[str, str, str, str]:
     wpa_key = ""
 
     # Override the default values according to the configuration file.
-    for line in f.readlines():
+    with open(raspi_wifi_conf_file, encoding="utf-8") as f:
+        lines = f.readlines()
+    for line in lines:
         if "server_port=" in line:
             server_port = line.split("t=")[1].strip()
         elif "ssid_prefix=" in line:

@@ -2,7 +2,7 @@
 
 from flask import jsonify
 from flask_smorest import Blueprint
-from marshmallow import Schema, fields
+from marshmallow import Schema, ValidationError, fields, validate, validates_schema
 
 from pikaraoke.lib.current_app import broadcast_event, get_karaoke_instance
 from pikaraoke.lib.preference_manager import PreferenceManager
@@ -13,11 +13,34 @@ _SCORE_PHRASE_KEYS = {"low_score_phrases", "mid_score_phrases", "high_score_phra
 preferences_bp = Blueprint("preferences", __name__)
 
 
+# Chosen in settings, though not one of the defaults: none means the browser's.
+_LANGUAGE = "preferred_language"
+
+
 class ChangePreferenceForm(Schema):
     pref = fields.String(
-        required=True, metadata={"description": "Name of the preference to change"}
+        required=True,
+        validate=validate.OneOf([*PreferenceManager.DEFAULTS, _LANGUAGE]),
+        metadata={"description": "Name of the preference to change"},
     )
     val = fields.String(required=True, metadata={"description": "New value for the preference"})
+
+    @validates_schema
+    def check_value(self, data, **kwargs):
+        """A setting is read as the kind of value its default is, so it must be one.
+
+        A volume of "loud" would otherwise be stored and break playback.
+        """
+        default = PreferenceManager.DEFAULTS.get(data["pref"])
+        value = PreferenceManager.convert_value(data["val"])
+        if isinstance(default, bool):
+            valid = isinstance(value, bool)
+        elif isinstance(default, (int, float)):
+            valid = isinstance(value, (int, float)) and not isinstance(value, bool)
+        else:
+            valid = True
+        if not valid:
+            raise ValidationError(f"Not a value for {data['pref']}", "val")
 
 
 @preferences_bp.route("/api/change_preferences", methods=["POST"])

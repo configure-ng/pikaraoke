@@ -376,7 +376,12 @@ class SingerManager:
             "UPDATE OR IGNORE singer_preferences SET singer_id = ? WHERE singer_id = ?",
             (survivor_id, loser_id),
         )
-        self.db.execute("UPDATE singers SET merged_into = ? WHERE id = ?", (survivor_id, loser_id))
+        # Names merged into the loser before now move on with it, so a device on
+        # one is sent straight to the survivor rather than to another retired name.
+        self.db.execute(
+            "UPDATE singers SET merged_into = ? WHERE id = ? OR merged_into = ?",
+            (survivor_id, loser_id, loser_id),
+        )
         return True
 
     def delete_singer(self, name: str) -> bool:

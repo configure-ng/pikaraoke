@@ -318,6 +318,13 @@ class TestSortDirections:
         body = _browse(client, app, [str(old), str(new)], "?sort=date_asc").data.decode()
         assert body.index("Abba - Old") < body.index("Abba - New")
 
+    def test_a_song_deleted_since_the_scan_sorts_last(self, tmp_path, client, app):
+        here = tmp_path / "Abba - Here.mp4"
+        here.write_text("x")
+        gone = str(tmp_path / "Abba - Gone.mp4")
+        body = _browse(client, app, [gone, str(here)], "?sort=date").data.decode()
+        assert body.index("Abba - Here") < body.index("Abba - Gone")
+
     def test_unknown_sort_falls_back_to_az(self, client, app):
         body = _browse(client, app, self.SONGS, "?sort=nonsense").data.decode()
         assert body.index("Abba") < body.index("Queen")
