@@ -2,6 +2,8 @@
 
 import io
 import json
+import subprocess
+import sys
 
 import pytest
 
@@ -99,3 +101,73 @@ def test_shutting_down_kills_a_job_running():
         worker.call("pitch", on_started=lambda job_id: worker.stop(wait=False))
 
     assert killed == [True] and not worker.is_alive()
+
+
+def test_a_job_cancelled_before_it_started_is_cancelled_as_it_starts():
+    """Cancelled as the model loaded, or as another song's job ran."""
+    worker, process, _, _ = _worker({"cancelled": True})
+    job = WorkerJob(worker)
+    job.cancel()
+
+    with pytest.raises(WorkerCancelled):
+        worker.call("separate", on_started=job.started)
+
+    assert [m["op"] for m in process.sent()] == ["separate", "cancel"]
+
+
+# --- The worker's side: a real child process, with a model that does nothing ---
+
+_CHILD = """
+import sys
+from pikaraoke.pipeline.workers.protocol import Cancelled, serve
+
+class Fatal(Exception):
+    pass
+
+def handle(state, job, cancel):
+    print("stray output")  # must not reach the results
+    if job["op"] == "wait":
+        if not cancel.wait(10):
+            return "never cancelled"
+        raise Cancelled()
+    if job["op"] == "fail":
+        raise ValueError("bad audio")
+    if job["op"] == "fatal":
+        raise Fatal("out of memory")
+    return [state, job["op"]]
+
+serve(lambda args: args[0], handle, fatal=(Fatal,))
+"""
+
+
+@pytest.fixture
+def child():
+    """Talk to a worker child: send it messages, get its replies once it exits."""
+
+    def run(*messages):
+        result = subprocess.run(
+            [sys.executable, "-c", _CHILD, "model"],
+            input="".join(json.dumps(m) + "\n" for m in messages),
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        return [json.loads(line) for line in result.stdout.splitlines()]
+
+    return run
+
+
+def test_the_child_answers_jobs_and_carries_on_after_one_fails(child):
+    assert child({"op": "fail"}, {"op": "echo"}) == [
+        {"ready": True},
+        {"error": "bad audio"},
+        {"ok": ["model", "echo"]},
+    ]
+
+
+def test_the_child_stops_a_job_cancelled_as_soon_as_it_was_sent(child):
+    assert child({"op": "wait"}, {"op": "cancel"}) == [{"ready": True}, {"cancelled": True}]
+
+
+def test_the_child_exits_after_an_error_that_spoils_the_model(child):
+    assert child({"op": "fatal"}, {"op": "echo"}) == [{"ready": True}, {"error": "out of memory"}]

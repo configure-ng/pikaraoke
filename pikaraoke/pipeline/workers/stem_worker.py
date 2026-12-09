@@ -166,7 +166,7 @@ def track_pitch(vocals: np.ndarray, device) -> tuple[np.ndarray, np.ndarray]:
     # length would be tuned afresh for every song.
     frames = 1 + len(vocals) // hop
     whole_batches = -(-frames // _PITCH_BATCH) * _PITCH_BATCH
-    padded_audio = np.pad(vocals, (0, (whole_batches - 1) * hop - len(vocals) + 1))
+    padded_audio = np.pad(vocals, (0, max(0, (whole_batches - 1) * hop - len(vocals) + 1)))
     audio = torch.from_numpy(padded_audio).unsqueeze(0)
     frequency, periodicity = torchcrepe.predict(
         audio,

@@ -360,6 +360,7 @@ class SongManager:
             _rename_path(companion, os.path.join(dirpath, new_name + companion_ext))
         self.songs.rename(song_path, new_path)
         self._db.update_path(song_path, new_path)
+        self._events.emit("song_path_changed", song_path, new_path)
         # A rename is the user correcting the name, not a display preference, so
         # the play log follows it. Without this a local rip -- which has no
         # YouTube id to be identified by -- would rank as two separate songs,

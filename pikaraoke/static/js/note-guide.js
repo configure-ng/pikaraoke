@@ -248,6 +248,8 @@ const NoteGuide = (() => {
       hits = new Map();
       place();
     }
+    // One being made again is fetched again once found.
+    if (status !== "found") fetched = false;
     if (song && status === "found" && !fetched) {
       fetched = true;
       fetchNotes(song);

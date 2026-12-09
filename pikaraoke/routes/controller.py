@@ -46,9 +46,11 @@ def play():
 @controller_bp.route("/api/transpose/<semitones>", methods=["POST"])
 def transpose(semitones):
     """Transpose (pitch shift) the current song."""
-    k = get_karaoke_instance()
-    broadcast_event("skip", "transpose current")
-    k.transpose_current(int(semitones))
+    try:
+        shift = int(semitones)
+    except ValueError:
+        return jsonify({"success": False}), 400
+    get_karaoke_instance().transpose_current(shift)
     return jsonify({"success": True})
 
 
@@ -56,11 +58,9 @@ def transpose(semitones):
 def restart():
     """Restart the current song, or re-cue it to wait when autoplay is off."""
     k = get_karaoke_instance()
-    # Autoplay off re-cues to the waiting state (a skip-like stop); on replays in place.
+    # Autoplay on replays in place; off re-cues, which stops the player itself.
     if k.preferences.get_or_default("autoplay"):
         broadcast_event("restart")
-    else:
-        broadcast_event("skip", "restart")
     k.restart()
     return jsonify({"success": True})
 
@@ -68,9 +68,14 @@ def restart():
 @controller_bp.route("/api/volume/<volume>", methods=["POST"])
 def volume(volume):
     """Set the playback volume."""
-    k = get_karaoke_instance()
+    try:
+        level = float(volume)
+    except ValueError:
+        return jsonify({"success": False}), 400
+    if not 0 <= level <= 1:
+        return jsonify({"success": False}), 400
     broadcast_event("volume", volume)
-    k.volume_change(float(volume))
+    get_karaoke_instance().volume_change(level)
     return jsonify({"success": True})
 
 

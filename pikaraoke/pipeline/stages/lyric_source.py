@@ -30,6 +30,7 @@ from pikaraoke.lib.genius_lyrics import normalize_lyric_line, parse_lyric_lines
 from pikaraoke.lib.karaoke_database import KaraokeDatabase
 from pikaraoke.lib.srt_prior import cue_spans_from_srt
 from pikaraoke.lib.youtube_dl import (
+    CaptionsUnavailable,
     canonical_youtube_url,
     download_auto_captions,
     download_captions,
@@ -160,6 +161,8 @@ class LyricSourceStage:
             logging.warning(f"Lyrics: Genius failed, using the next best: {e}")
             return None
         sheet = sheet_from_lines([line["text"] for line in parse_lyric_lines(found.text)], "genius")
+        if not sheet.lines:
+            return None
         logging.info(f"Lyrics: Genius {found.title!r} by {found.artist!r}")
         # LRCLIB's timing for the same song, from a recording that may start
         # elsewhere: the prior finds the offset and checks it holds.
@@ -177,6 +180,8 @@ class LyricSourceStage:
         if not texts:
             return None
         sheet = sheet_from_lines(texts, "captions")
+        if not sheet.lines:
+            return None
         # Cleaning may drop lines; time the ones kept by their text.
         sheet.cues = lrclib.cue_spans_for_lines(
             [(start, text) for text, (start, _) in zip(texts, spans)], sheet.lines
@@ -200,7 +205,11 @@ class LyricSourceStage:
             language = self._language(ctx)
         os.makedirs(ctx.files_dir, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix="pikaraoke-captions-") as tmp:
-            found = self._fetch_captions(url, language, tmp)
+            try:
+                found = self._fetch_captions(url, language, tmp)
+            except CaptionsUnavailable as e:
+                logging.warning(f"Lyrics: the captions could not be fetched: {e}")
+                return None
             if found is None:
                 none.touch()
                 return None
@@ -217,7 +226,11 @@ class LyricSourceStage:
             return None
         os.makedirs(ctx.files_dir, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix="pikaraoke-captions-") as tmp:
-            found = self._fetch_auto_captions(url, tmp)
+            try:
+                found = self._fetch_auto_captions(url, tmp)
+            except CaptionsUnavailable as e:
+                logging.warning(f"Lyrics: the automatic captions could not be fetched: {e}")
+                return None
             if found is None:
                 return None
             shutil.move(found, kept)

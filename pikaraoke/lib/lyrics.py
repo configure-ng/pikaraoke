@@ -33,9 +33,11 @@ from pikaraoke.lib.youtube_dl import download_audio, get_search_results
 JAPANESE_MODES = ["off", "on", "romaji", "kana"]
 OTHER_MODES = ["off", "on"]
 
-# A lyrics entry for a karaoke or instrumental cut carries no words to sing.
-_NOT_THE_SONG = re.compile(
-    r"inst|instrumental|karaoke|off\s*vocal|カラオケ|ニコカラ|オフボーカル", re.IGNORECASE
+# A title saying a recording has no lead vocals, so no words are sung in it.
+# "inst" only as a word of its own: "Against All Odds" is a song.
+NO_VOCALS_TITLE = re.compile(
+    r"karaoke|instrumental|(?<![a-z])inst(?![a-z])|off\s*vocal|カラオケ|ニコカラ|オフボーカル",
+    re.IGNORECASE,
 )
 
 # How far apart the karaoke video and the original may start, either way.
@@ -101,7 +103,7 @@ def pick_entry(results: list[dict], query: str, duration: float | None) -> dict 
     candidates = [
         (not matches(r.get("artistName", "")), _length_gap(r, duration), i, r)
         for i, r in enumerate(results)
-        if matches(r.get("trackName", "")) and not _NOT_THE_SONG.search(r.get("trackName", ""))
+        if matches(r.get("trackName", "")) and not NO_VOCALS_TITLE.search(r.get("trackName", ""))
     ]
     return min(candidates, key=lambda c: c[:3])[3] if candidates else None
 
@@ -162,9 +164,9 @@ def find_original(entry: dict) -> list[str]:
     urls = []
     for result in results:
         seconds = _seconds(result.duration)
-        if seconds is None or _NOT_THE_SONG.search(result.title):
+        if seconds is None or NO_VOCALS_TITLE.search(result.title):
             continue
-        if abs(seconds - entry.get("duration", 0)) <= _ORIGINAL_DURATION_SLACK_S:
+        if abs(seconds - (entry.get("duration") or 0)) <= _ORIGINAL_DURATION_SLACK_S:
             urls.append(result.url)
     return urls[:_MAX_ORIGINALS_TRIED]
 
@@ -222,7 +224,7 @@ def locate_original(
     tried = 0
     for result in results:
         seconds = _seconds(result.duration)
-        if seconds is None or _NOT_THE_SONG.search(result.title):
+        if seconds is None or NO_VOCALS_TITLE.search(result.title):
             continue
         if duration and abs(seconds - duration) > _MAX_OFFSET_S:
             continue
@@ -323,6 +325,16 @@ class LyricsManager:
         self._searching: str | None = None
         self._working = False
         events.on("playback_started", self._on_playback_started)
+        events.on("song_path_changed", self._on_path_changed)
+
+    def _on_path_changed(self, old_path: str, new_path: str) -> None:
+        """Carry a renamed song's lookup over to its new path."""
+        if old_path in self._picked:
+            self._picked[new_path] = self._picked.pop(old_path)
+        if old_path in self._pending:
+            self._pending[self._pending.index(old_path)] = new_path
+        elif old_path == self._searching:
+            self.request(new_path)
 
     def _on_playback_started(self) -> None:
         song = self._get_now_playing()
@@ -374,7 +386,7 @@ class LyricsManager:
         row = self._db.get_lyrics(song_path)
         if row is None:
             return
-        picked = self._picked.pop(song_path, None)
+        picked = self._picked.get(song_path)
         found = self._find(
             song_path,
             self._get_query(song_path, row),
@@ -382,6 +394,11 @@ class LyricsManager:
             self._run,
             picked,
         )
+        if self._picked.get(song_path) != picked:
+            # Another entry was picked, or the song renamed, as this one was found.
+            self._look_up(song_path)
+            return
+        self._picked.pop(song_path, None)
         if found is None:
             self._db.set_lyrics(song_path, None)
         else:

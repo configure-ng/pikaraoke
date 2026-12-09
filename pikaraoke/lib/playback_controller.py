@@ -191,7 +191,9 @@ class PlaybackController:
         self._start_watchdog_started_at = started_at
         self._last_progress_at = started_at
         self._last_progress_sig = None
-        while not self.is_playing:
+        playback_id = self.playback_id
+        # A playback ended as it loaded is not waited for.
+        while not self.is_playing and self.playback_id == playback_id:
             now = time.monotonic()
             if now - started_at > START_WATCHDOG_HARD_S:
                 logging.warning("Client did not confirm a start within the start window")
@@ -201,13 +203,10 @@ class PlaybackController:
                 # FFmpeg is still producing: a slow transcode is not a failure.
                 self._last_progress_sig = progress
                 self._last_progress_at = now
-            elif progress is None and now - self._last_progress_at > START_WATCHDOG_STALL_S:
-                # Nothing to watch and no recent start signal: the client is gone.
-                logging.warning("No start reported and no transcode progress")
-                break
             elif now - self._last_progress_at > START_WATCHDOG_STALL_S:
-                # FFmpeg has stopped producing and the client never confirmed.
-                logging.warning("Transcode stalled with no confirmed start")
+                # FFmpeg has stopped producing (or is not running) and the client
+                # never confirmed.
+                logging.warning("No start reported and no transcode progress")
                 break
             time.sleep(0.5)
         self._start_watchdog_started_at = None

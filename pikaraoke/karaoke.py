@@ -795,11 +795,16 @@ class Karaoke:
         user = self.playback_controller.now_playing_user
         if filename is None or user is None:
             return False
-        queued, message = self.queue_manager.enqueue(filename, user, semitones, True)
+        queued, message = self.queue_manager.enqueue(
+            filename, user, semitones, add_to_front=True, ignore_limit=True
+        )
         if not queued:
             # Skipping a refused requeue would strand the singer with nothing to restart.
             self.log_and_send(str(message), "danger")
             return False
+        # Tell the player only now: told of a refused requeue, it would stop the song.
+        if self.socketio:
+            self.socketio.emit("skip", reason, namespace="/")
         self.playback_controller.skip(log_action=False, reason=reason)
         return True
 

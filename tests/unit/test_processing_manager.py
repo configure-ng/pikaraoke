@@ -307,3 +307,80 @@ def test_a_failed_song_is_tried_once_more_a_run(tmp_path):
     room.work()
 
     assert [r[0] for r in room.runs].count("separate") == 2
+
+
+def test_a_processed_song_cancelled_while_waiting_again_keeps_its_karaoke_track(room):
+    room.manager.request(SONG)
+    room.work()
+    room.manager.reprocess(SONG)
+
+    room.manager.cancel(SONG)
+
+    assert room.manager.status(SONG) == "ready"
+    assert room.manager.karaoke_track(SONG)
+
+
+def test_picking_lyrics_takes_a_waiting_song_back_to_its_lookup(room):
+    room.manager.request(SONG)
+    room.manager.choose_lyrics(SONG, {"source": "captions"})
+
+    assert room.manager.status(SONG) is None
+
+    room.manager.request(SONG)
+    room.work()
+    assert room.runs[0] == ("separate", SONG, {"source": "captions"})
+
+
+def test_picking_lyrics_for_a_song_waiting_for_its_chart_does_it_all_again(tmp_path):
+    room = _Room(tmp_path, charts=False)
+    room.manager.request(SONG)
+    room.work()
+    room.charts = True
+    room.manager.request(SONG)  # waiting for its chart alone
+
+    room.manager.choose_lyrics(SONG, {"source": "captions"})
+    room.manager.request(SONG)
+    room.runs.clear()
+    room.work()
+
+    assert [r[0] for r in room.runs] == ["separate", "lyrics", "chart"]
+
+
+RENAMED = "/songs/New Name---abcdefghijk.mp4"
+
+
+def _rename(room):
+    room.db.update_path(SONG, RENAMED)
+    room.events.emit("song_path_changed", SONG, RENAMED)
+
+
+def test_a_song_renamed_while_waiting_is_still_processed(room):
+    room.manager.reprocess(SONG, {"source": "captions"})
+    _rename(room)
+    room.work()
+
+    assert room.runs[0] == ("separate", RENAMED, {"source": "captions"})
+    assert room.manager.status(RENAMED) == "ready"
+
+
+def test_a_song_renamed_while_being_processed_starts_again(room):
+    separate = room.manager._separate.effect
+
+    def rename_then_separate(ctx):
+        separate(ctx)
+        if str(ctx.song_path) == SONG:
+            _rename(room)
+            ctx.cancel.check()
+
+    room.manager._separate.effect = rename_then_separate
+    room.manager.reprocess(SONG, {"source": "captions"})
+    room.work()
+
+    assert [(r[0], r[1]) for r in room.runs] == [
+        ("separate", SONG),
+        ("separate", RENAMED),
+        ("lyrics", RENAMED),
+        ("chart", RENAMED),
+    ]
+    assert room.runs[-1][2] == {"source": "captions"}
+    assert room.manager.status(RENAMED) == "ready"

@@ -174,3 +174,18 @@ describe("the guide", () => {
     expect(NoteGuide.lineProgress(12, 15, 12.6)).toBeNull();
   });
 });
+
+describe("a chart made again", () => {
+  it("is fetched again once it is found", async () => {
+    const { NoteGuide } = loadGuide();
+    globalThis.fetch = vi.fn(async () => ({ ok: true, json: async () => NOTES }));
+    const playing = (chart) => ({ now_playing_url: "/stream/1", now_playing_chart: chart });
+
+    NoteGuide.update(playing("found"));
+    NoteGuide.update(playing("found"));
+    expect(fetch).toHaveBeenCalledTimes(1);
+    NoteGuide.update(playing("making"));
+    NoteGuide.update(playing("found"));
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+});

@@ -89,10 +89,12 @@
 		return $("<button class='button is-small is-danger is-outlined'>")
 			.attr("title", {{ _('Cancel') | tojson }})
 			.append("<span class='icon'><i class='ph ph-x'></i></span>")
-			.on("click", function () {
-				$.ajax({ url: cancelUrl, method: "POST", contentType: "application/json", data: JSON.stringify({ song: song }) })
-					.done(loadStatus);
-			});
+			.on("click", function () { cancelSong(song); });
+	}
+
+	function cancelSong(song) {
+		$.ajax({ url: cancelUrl, method: "POST", contentType: "application/json", data: JSON.stringify({ song: song }) })
+			.done(loadStatus);
 	}
 
 	function songRow(title, tags, buttons) {
@@ -113,10 +115,7 @@
 		var $bar = $("#active-progress");
 		if (active.percent === null) $bar.removeAttr("value");
 		else $bar.attr("value", active.percent);
-		$("#active-cancel").off("click").on("click", function () {
-			$.ajax({ url: cancelUrl, method: "POST", contentType: "application/json", data: JSON.stringify({ song: active.song }) })
-				.done(loadStatus);
-		});
+		$("#active-cancel").off("click").on("click", function () { cancelSong(active.song); });
 	}
 
 	function renderStatus(s) {
@@ -235,9 +234,10 @@
 			redo(source ? { source: source } : {});
 		});
 		$("#genius-go").on("click", searchGenius);
-		$("#genius-query").on("keydown", function (e) { if (e.key === "Enter") searchGenius(); });
+		// isComposing: Enter is also how Japanese input picks a word.
+		$("#genius-query").on("keydown", function (e) { if (e.key === "Enter" && !e.originalEvent.isComposing) searchGenius(); });
 		$("#library-go").on("click", searchLibrary);
-		$("#library-query").on("keydown", function (e) { if (e.key === "Enter") searchLibrary(); });
+		$("#library-query").on("keydown", function (e) { if (e.key === "Enter" && !e.originalEvent.isComposing) searchLibrary(); });
 	});
 </script>
 {% endblock %}

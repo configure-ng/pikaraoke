@@ -657,7 +657,7 @@ class SoundManager:
             return
         starting = self._capture_sink is None
         self._capture_sink = sink
-        for device_id in self._active_mics:
+        for device_id in list(self._active_mics):
             if device_id not in self._taps:
                 self._tap(device_id)
         if starting:

@@ -291,6 +291,10 @@ def download_audio(
     return path[-1]
 
 
+class CaptionsUnavailable(Exception):
+    """Captions could not be asked for, so whether a video has any is unknown."""
+
+
 def download_captions(
     video_url: str, language: str, dest_dir: str, timeout: float = 60
 ) -> str | None:
@@ -340,12 +344,11 @@ def _fetch_captions(
     try:
         result = subprocess.run(cmd, capture_output=True, timeout=timeout)
     except (subprocess.TimeoutExpired, OSError) as e:
-        logging.warning(f"Captions download of {video_url} failed: {e}")
-        return None
-    if result.returncode != 0:
-        logging.warning(f"Captions download of {video_url} failed: {result.stderr.decode()[-300:]}")
+        raise CaptionsUnavailable(str(e)) from e
     # Named for the language found: captions.en.srt, captions.en-GB.srt.
     found = sorted(f for f in os.listdir(dest_dir) if f.endswith(extension))
+    if not found and result.returncode != 0:
+        raise CaptionsUnavailable(result.stderr.decode("utf-8", "replace")[-300:])
     return os.path.join(dest_dir, found[0]) if found else None
 
 

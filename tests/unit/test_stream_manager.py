@@ -501,6 +501,18 @@ class TestStreamManagerPlayFile:
 
     @patch("flask_babel._", side_effect=lambda x: x)
     @patch("pikaraoke.lib.stream_manager.is_transcoding_required", return_value=False)
+    @patch("pikaraoke.lib.stream_manager.shutil.copy", side_effect=OSError("disk full"))
+    @patch("pikaraoke.lib.stream_manager.FileResolver")
+    def test_play_file_fails_when_the_copy_does(
+        self, mock_resolver_class, mock_copy, mock_transcode_check, mock_gettext, test_prefs
+    ):
+        sm = StreamManager(test_prefs, streaming_format="mp4")
+        self._setup_resolver(mock_resolver_class, duration=180)
+
+        assert sm.play_file("/songs/test.mp4").success is False
+
+    @patch("flask_babel._", side_effect=lambda x: x)
+    @patch("pikaraoke.lib.stream_manager.is_transcoding_required", return_value=False)
     @patch("pikaraoke.lib.stream_manager.FileResolver")
     def test_play_file_copies_when_no_transcoding_needed(
         self, mock_resolver_class, mock_transcode_check, mock_gettext, test_prefs

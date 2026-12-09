@@ -686,6 +686,16 @@ class TestPlaybackControllerStartWatchdog:
 
         assert pc._wait_for_start() is False
 
+    def test_a_song_ended_as_it_loads_is_not_waited_for(
+        self, mock_monotonic, mock_sleep, test_prefs
+    ):
+        pc = self._controller(test_prefs, self._progress("healthy"))
+        self._clock(mock_monotonic)
+        mock_sleep.side_effect = lambda _: pc.reset_now_playing()
+
+        assert pc._wait_for_start() is False
+        assert pc.stream_manager.transcode_progress.call_count == 1
+
     def test_a_confirmed_start_arms_the_end_deadline(self, mock_monotonic, mock_sleep, test_prefs):
         """The client confirming a start is what arms the end-of-song deadline."""
         pc = self._controller(test_prefs, self._progress("healthy"))

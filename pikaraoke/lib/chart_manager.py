@@ -125,6 +125,14 @@ class ChartManager:
         events.on("lyrics_looked_up", self.request)
         events.on("song_processed", self.request)
         events.on("playback_started", self._on_playback_started)
+        events.on("song_path_changed", self._on_path_changed)
+
+    def _on_path_changed(self, old_path: str, new_path: str) -> None:
+        """Carry a renamed song's chart over to its new path."""
+        if old_path in self._pending:
+            self._pending[self._pending.index(old_path)] = new_path
+        elif old_path == self._making:
+            self.request(new_path)
 
     def _on_playback_started(self) -> None:
         song = self._get_now_playing()

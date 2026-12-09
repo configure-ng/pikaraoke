@@ -162,7 +162,7 @@ class StreamManager:
 
         if not requires_transcoding:
             is_transcoding_complete = self._copy_file(file_path, fr.output_file)
-            is_buffering_complete = True
+            is_buffering_complete = is_transcoding_complete
         else:
             is_transcoding_complete, is_buffering_complete = self._transcode_file(
                 fr, semitones, is_hls, karaoke
@@ -198,7 +198,11 @@ class StreamManager:
         Returns:
             True if copy succeeded, False otherwise.
         """
-        shutil.copy(src_path, dest_path)
+        try:
+            shutil.copy(src_path, dest_path)
+        except OSError as e:
+            logging.error(f"Copying {src_path} failed: {e}")
+            return False
         max_retries = 5
         while max_retries > 0:
             if os.path.exists(dest_path):

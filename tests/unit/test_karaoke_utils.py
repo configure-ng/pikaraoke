@@ -507,6 +507,16 @@ class TestTransposeCurrent:
         assert k.playback_controller.skipped_reasons == []
         assert k.playback_controller.now_playing == "Artist - Song One"
 
+    def test_transpose_is_not_held_to_the_singers_limit(self, mock_karaoke_with_songs):
+        """The song on screen already counts against it, so a limit of one refused every time."""
+        k = mock_karaoke_with_songs
+        k.preferences.set("limit_user_songs_by", "1")
+        self._start_playing(k)
+
+        k.transpose_current(2)
+
+        assert k.playback_controller.skipped_reasons == ["transpose"]
+
     def test_transpose_with_nothing_playing_does_nothing(self, mock_karaoke_with_songs):
         mock_karaoke_with_songs.transpose_current(2)
 

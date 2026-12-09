@@ -17,7 +17,7 @@ from marshmallow import Schema, fields
 from pikaraoke.karaoke import Karaoke
 from pikaraoke.lib.auth import grant_admin_session, log_in, public
 from pikaraoke.lib.current_app import get_admin_auth, get_karaoke_instance
-from pikaraoke.lib.youtube_dl import get_youtubedl_version, upgrade_youtubedl
+from pikaraoke.lib.youtube_dl import upgrade_youtubedl
 
 _ = flask_babel.gettext
 

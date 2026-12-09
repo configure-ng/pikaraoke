@@ -184,11 +184,16 @@ class WorkerJob:
     def __init__(self, worker: Worker) -> None:
         self.worker = worker
         self.job_id: int | None = None
+        self._cancelled = False
 
     def started(self, job_id: int) -> None:
         self.job_id = job_id
+        # Cancelled as it waited its turn, or for the model to load.
+        if self._cancelled:
+            self.worker.cancel(job_id)
 
     def cancel(self) -> None:
+        self._cancelled = True
         if self.job_id is not None:
             self.worker.cancel(self.job_id)
 
@@ -245,6 +250,9 @@ def serve(
             if message.get("op") == "cancel":
                 cancel.set()
             else:
+                # A cancel still set was meant for the last job. Cleared here,
+                # in the order the lines came, so this job's own is never lost.
+                cancel.clear()
                 jobs.put(message)
         jobs.put(None)
 
@@ -252,8 +260,6 @@ def serve(
     state = load(sys.argv[1:])
     reply({"ready": True})
     while (job := jobs.get()) is not None:
-        # A cancel meant for the last job, sent as it finished, is not this one's.
-        cancel.clear()
         try:
             reply({"ok": handle(state, job, cancel)})
         except Cancelled:

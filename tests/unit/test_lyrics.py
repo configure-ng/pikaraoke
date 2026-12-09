@@ -1,6 +1,7 @@
 """Tests for finding, aligning and serving generated lyrics."""
 
 import json
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -397,3 +398,66 @@ def test_a_picked_entry_replaces_old_lyrics_and_is_shown(tmp_path):
     assert room.picked == 7
     assert room.manager.state(SONG)["mode"] == "on"
     assert room.manager.state(SONG)["offset"] == 7.5
+
+
+def test_an_entry_picked_during_a_lookup_is_the_one_taken(tmp_path):
+    room = _Room(tmp_path)
+    find = room.manager._find
+
+    def pick_meanwhile(*args):
+        found = find(*args)
+        if len(room.lookups) == 1:
+            room.manager.pick(SONG, 7)
+        return found
+
+    room.manager._find = pick_meanwhile
+    room.manager.request(SONG)
+    room.run_lookups()
+
+    assert room.picked == 7
+    assert room.manager.state(SONG)["mode"] == "on"
+
+
+@pytest.mark.parametrize("when", ["waiting", "searching"])
+def test_a_renamed_song_is_still_looked_up(tmp_path, when):
+    room = _Room(tmp_path)
+    find = room.manager._find
+
+    def rename():
+        room.db.update_path(SONG, "/songs/new.mp4")
+        room.events.emit("song_path_changed", SONG, "/songs/new.mp4")
+
+    def rename_meanwhile(*args):
+        if not room.lookups:
+            room.lookups.append(None)
+            rename()
+        return find(*args)
+
+    room.manager.pick(SONG, 7)
+    room.manager.request(SONG)
+    if when == "waiting":
+        rename()
+    else:
+        room.manager._find = rename_meanwhile
+    room.run_lookups()
+
+    assert room.picked == 7
+    assert room.manager.state("/songs/new.mp4")["status"] == "found"
+
+
+@pytest.mark.parametrize("title", ["Against All Odds", "Instant Crush"])
+def test_inst_inside_a_word_is_not_an_instrumental(title):
+    entry = _entry(title, artist="Anyone")
+    assert lyrics.pick_entry([entry], title, None) is entry
+
+
+@pytest.mark.parametrize("title", ["Song (Inst.)", "Song inst", "曲inst", "Song (Instrumental)"])
+def test_instrumentals_are_told_by_their_title(title):
+    assert lyrics.NO_VOCALS_TITLE.search(title)
+
+
+def test_an_entry_with_no_length_finds_no_original_rather_than_failing(monkeypatch):
+    result = SimpleNamespace(title="Song", duration="4:22", url="https://youtube.com/x")
+    monkeypatch.setattr(lyrics, "get_search_results", lambda q: [result])
+
+    assert lyrics.find_original(_entry("Song", duration=None)) == []

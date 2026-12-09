@@ -121,8 +121,13 @@ class QueueManager:
         semitones: int = 0,
         add_to_front: bool = False,
         log_action: bool = True,
+        ignore_limit: bool = False,
     ) -> list[bool | str]:
-        """Add a song to the queue. Returns [success, message]."""
+        """Add a song to the queue. Returns [success, message].
+
+        ignore_limit is for a song going back in the queue, already counted
+        against its singer.
+        """
         title = self._resolve_title(song_path)
 
         if self.is_song_in_queue(song_path):
@@ -132,7 +137,7 @@ class QueueManager:
                 _("Song is already in the queue: %s") % title,
             ]
 
-        if self.is_user_limited(user):
+        if not ignore_limit and self.is_user_limited(user):
             limit = self._preferences.get_or_default("limit_user_songs_by")
             logging.debug("User limited by: " + str(limit))
             return [

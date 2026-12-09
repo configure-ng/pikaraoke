@@ -29,7 +29,7 @@ from pikaraoke.lib.events import EventSystem
 from pikaraoke.lib.genius import GeniusClient
 from pikaraoke.lib.get_platform import get_song_files_directory
 from pikaraoke.lib.karaoke_database import KaraokeDatabase
-from pikaraoke.lib.lyrics import in_thread, next_in_line
+from pikaraoke.lib.lyrics import NO_VOCALS_TITLE, in_thread, next_in_line
 from pikaraoke.pipeline.config import PipelineConfig
 from pikaraoke.pipeline.context import (
     CancelToken,
@@ -44,10 +44,6 @@ from pikaraoke.pipeline.stages.results import NoteChartStage, SaveLyricsStage
 from pikaraoke.pipeline.workers.calls import Workers
 from pikaraoke.pipeline.workers.calls import available as addon_available
 
-# A title saying the song is already a karaoke track: not worth separating.
-_KARAOKE_TITLE = re.compile(
-    r"karaoke|instrumental|\binst\b|off\s*vocal|カラオケ|ニコカラ|オフボーカル", re.IGNORECASE
-)
 # tqdm's progress bars, as the workers' logs carry them: "Separating  42%|####".
 _PROGRESS = re.compile(r"(\d{1,3})%\|")
 _LOG_LINES = 300
@@ -106,6 +102,8 @@ class _LogHandler(logging.Handler):
 class _Active:
     song: str
     cancel: CancelToken
+    lyrics_choice: dict | None = None
+    chart_only: bool = False
     started: float = field(default_factory=time.time)
 
 
@@ -166,7 +164,27 @@ class ProcessingManager:
         self._greenlet = None
         self._threads: set[int] = set()
         self._notify_due = False
+        events.on("song_path_changed", self._on_path_changed)
         logging.getLogger().addHandler(_LogHandler(self.log, lambda: self._greenlet, self._threads))
+
+    def _on_path_changed(self, old_path: str, new_path: str) -> None:
+        """Carry a renamed song's processing over to its new path; a run under
+        way starts again, keeping the vocals if it had separated them."""
+        active = self._active if self._is_active(old_path) else None
+        choice = active.lyrics_choice if active else self._choices.pop(old_path, None)
+        if choice is not None:
+            self._choices[new_path] = choice
+        if (active and active.chart_only) or old_path in self._chart_only:
+            self._chart_only.discard(old_path)
+            self._chart_only.add(new_path)
+        if old_path in self._pending:
+            self._pending[self._pending.index(old_path)] = new_path
+            self._changed()
+        elif active:
+            if not active.chart_only:
+                self._db.set_processing_status(new_path, None)
+            self._enqueue(new_path)
+            active.cancel.cancel()
 
     @property
     def available(self) -> bool:
@@ -229,6 +247,10 @@ class ProcessingManager:
 
     def choose_lyrics(self, song_path: str, lyrics_choice: dict) -> None:
         """Pick where a song's lyrics come from, before it is requested."""
+        # One already waiting waits again, for its lyrics to be looked up.
+        if song_path in self._pending:
+            self._pending.remove(song_path)
+        self._chart_only.discard(song_path)
         self._choices[song_path] = lyrics_choice
         # One downloaded again may have been processed with other lyrics.
         self._db.set_processing_status(song_path, None)
@@ -238,10 +260,8 @@ class ProcessingManager:
         if song_path in self._pending:
             self._pending.remove(song_path)
             self._choices.pop(song_path, None)
-            if song_path in self._chart_only:
-                self._chart_only.discard(song_path)  # still a karaoke track
-            else:
-                self._db.set_processing_status(song_path, CANCELLED)
+            self._chart_only.discard(song_path)
+            self._db.set_processing_status(song_path, self._stopped_status(song_path))
             self._changed()
             return True
         if self._is_active(song_path):
@@ -249,6 +269,12 @@ class ProcessingManager:
             self._active.cancel.cancel()
             return True
         return False
+
+    def _stopped_status(self, song_path: str) -> str:
+        """The status of a song whose processing was cancelled: once its vocals
+        are separated out it plays as a karaoke track, whatever was stopped after."""
+        files = self._files_for(song_path)
+        return READY if files and stems(files) else CANCELLED
 
     def karaoke_track(self, song_path: str) -> tuple[str, str] | None:
         """The (karaoke track, vocals) a song plays with, if it has them."""
@@ -331,20 +357,19 @@ class ProcessingManager:
     def _process(self, song_path: str, lyrics_choice: dict | None) -> None:
         name = self._display_name(song_path)
         record = {"song": song_path, "title": name, "lyrics": None, "chart": None, "error": None}
-        self._active = _Active(song_path, CancelToken(on_phase=lambda _: self._changed()))
+        chart_only = song_path in self._chart_only
+        self._chart_only.discard(song_path)
+        self._active = _Active(
+            song_path, CancelToken(on_phase=lambda _: self._changed()), lyrics_choice, chart_only
+        )
         self.log.percent = None
         self._changed()
         logging.info(f"Processing: {name}")
-        chart_only = song_path in self._chart_only
-        self._chart_only.discard(song_path)
         try:
             record.update(self._run(song_path, lyrics_choice, chart_only))
         except PipelineCancelled:
             logging.info(f"Processing: cancelled {name}")
-            # Once its vocals are separated out it plays as a karaoke track,
-            # whatever was cancelled after.
-            separated = self._db.get_processing_status(song_path) == READY
-            record["status"] = READY if separated else CANCELLED
+            record["status"] = self._stopped_status(song_path)
         except Exception as e:  # one bad song must not stop the rest
             logging.exception(f"Processing: failed for {name}")
             record.update(status=FAILED, error=str(e))
@@ -364,7 +389,7 @@ class ProcessingManager:
         if (
             not chart_only
             and not lyrics_choice
-            and _KARAOKE_TITLE.search(os.path.basename(song_path))
+            and NO_VOCALS_TITLE.search(os.path.basename(song_path))
         ):
             logging.info("Processing: the title says it is already a karaoke track")
             return {"status": INSTRUMENTAL}
