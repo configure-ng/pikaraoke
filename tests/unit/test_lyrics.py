@@ -26,7 +26,7 @@ def _entry(track, artist="YOASOBI", duration=262.0, lrc="[00:10.00]沈むよう�
     }
 
 
-def test_japanese_lyrics_carry_romaji_and_kana():
+def test_japanese_lyrics_carry_romaji_kana_and_furigana():
     built = lyrics.build_lyrics([(1.0, "君は僕に似ている"), (4.0, "")])
 
     assert built["japanese"] is True
@@ -35,8 +35,17 @@ def test_japanese_lyrics_carry_romaji_and_kana():
         "text": "君は僕に似ている",
         "romaji": "Kimi wa boku ni nite iru",
         "kana": "きみはぼくににている",
+        "segments": [
+            ("君", "きみ", 4),
+            ("は", "は", 2),
+            ("僕", "ぼく", 4),
+            ("に", "に", 2),
+            ("似", "に", 2),
+            ("て", "て", 2),
+            ("いる", "いる", 3),
+        ],
     }
-    assert built["lines"][1] == {"t": 4.0, "text": "", "romaji": "", "kana": ""}
+    assert built["lines"][1] == {"t": 4.0, "text": "", "romaji": "", "kana": "", "segments": []}
 
 
 def test_other_lyrics_are_kept_as_written():
@@ -307,10 +316,7 @@ def test_mode_and_timing_are_remembered_per_song(tmp_path):
 
     assert room.manager.state(SONG)["mode"] == "kana"
     assert room.manager.state(SONG)["offset"] == 7.0
-    assert room.manager.lines(SONG) == {
-        "japanese": True,
-        "lines": [{"t": 1, "text": "夜", "segments": [("夜", "よる", 4)]}],
-    }
+    assert room.manager.lines(SONG) == {"japanese": True, "lines": [{"t": 1, "text": "夜"}]}
 
 
 def test_the_version_changes_with_the_lyrics(tmp_path):

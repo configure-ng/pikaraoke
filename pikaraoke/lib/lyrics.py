@@ -71,7 +71,8 @@ class Aligned:
 
 
 def build_lyrics(lines: list[tuple[float, str]]) -> dict:
-    """The stored form: each line with its romaji and kana when the song is Japanese."""
+    """The stored form: each line with its romaji, kana and furigana when the
+    song is Japanese, so playing it works nothing out."""
     is_japanese = any(japanese.is_japanese(text) for _, text in lines)
     out = []
     for start, text in lines:
@@ -79,6 +80,7 @@ def build_lyrics(lines: list[tuple[float, str]]) -> dict:
         if is_japanese:
             line["romaji"] = japanese.to_romaji(text) if text else ""
             line["kana"] = japanese.to_kana(text) if text else ""
+            line["segments"] = japanese.segments(text)
         out.append(line)
     return {"japanese": is_japanese, "lines": out}
 
@@ -425,14 +427,7 @@ class LyricsManager:
         if not row or not row["lyrics"]:
             return None
         lyrics = json.loads(row["lyrics"])
-        is_japanese = lyrics.get("japanese", False)
-        lines = lyrics["lines"]
-        if is_japanese:
-            # Not stored with them, so lyrics found before this have them too.
-            lines = self._run(
-                lambda: [{**line, "segments": japanese.segments(line["text"])} for line in lines]
-            )
-        return {"japanese": is_japanese, "lines": lines}
+        return {"japanese": lyrics.get("japanese", False), "lines": lyrics["lines"]}
 
     def set_mode(self, song_path: str, mode: str) -> bool:
         state = self.state(song_path)
